@@ -90,7 +90,14 @@
       <h1 class="text-2xl font-bold text-slate-800">Expenditure &amp; Income</h1>
       <p class="text-slate-500 text-sm">Money in and money out for <b>Hostel</b>, <b>Canteen</b> and <b>Home</b>.</p>
     </div>
-    <a href="{{ url_for('ai_analyser', period='last' if key == last_key else 'this') }}" class="btn-primary text-xs px-3 py-2 ml-auto shrink-0" style="white-space:nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI Analyser</a>
+    <div class="ml-auto shrink-0 flex gap-2">
+      <a href="{{ url_for('expenditure_download', month=key) }}" class="btn-primary text-xs px-3 py-2" style="white-space:nowrap;background:#059669" title="Download {{ label }} expenditure as a PDF"><i class="fa-solid fa-download mr-1"></i>Download</a>
+      <form method="POST" action="{{ url_for('expenditure_delete_month') }}" id="delMonthForm" data-label="{{ label }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="month" value="{{ key }}">
+        <button type="submit" class="text-xs px-3 py-2 rounded-xl font-bold border border-red-300 text-danger bg-white hover:bg-red-50" style="white-space:nowrap" title="Delete every expenditure and income entry of {{ label }}"><i class="fa-solid fa-trash mr-1"></i>Delete</button>
+      </form>
+    </div>
   </div>
 
   <!-- ===== SEARCH ===== -->
@@ -157,6 +164,81 @@
       After Home money ({{ amt(secs['Home'].net) }}): <b class="{{ 'text-success' if (overall.after_home or 0) >= 0 else 'text-danger' }}">{{ amt(overall.after_home) }}</b>
     </div>
     <a href="{{ url_for('profit_loss', month=key) }}" class="inline-block mt-2 text-xs font-bold text-primary">Full Profit / Loss page <i class="fa-solid fa-arrow-right ml-1"></i></a>
+  </div>
+
+
+  <!-- ===== WHERE DID THE MONEY GO (colourful chart) ===== -->
+  <style>
+    @keyframes chPop { from { opacity:0; transform:scale(.88) rotate(-12deg); } to { opacity:1; transform:none; } }
+    @keyframes chGrow { from { width:0; } }
+    .ch-card { border-radius:1.2rem; overflow:hidden; background:linear-gradient(145deg,#12284F,#0C1F40); border:1px solid rgba(148,170,210,.28); color:#F1F5FC; box-shadow:0 10px 26px rgba(0,0,0,.45); }
+    .ch-head { background:linear-gradient(120deg,#4F46E5,#7C3AED,#EC4899); color:#fff; padding:.9rem 1rem; }
+    .ch-tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; padding:.8rem; }
+    .ch-tile { border-radius:.9rem; padding:.6rem .5rem; text-align:center; color:#fff; }
+    .ch-tile .l { font-size:.66rem; font-weight:700; opacity:.92; }
+    .ch-tile .v { font-size:1.05rem; font-weight:800; margin-top:.1rem; }
+    .ch-donut { animation:chPop .8s ease both; }
+    .ch-bar { height:.5rem; border-radius:999px; background:rgba(148,170,210,.22); overflow:hidden; }
+    .ch-bar > i { display:block; height:100%; border-radius:999px; animation:chGrow 1s ease both; }
+    .ch-it { display:flex; align-items:center; gap:.55rem; padding:.45rem 0; border-top:1px solid rgba(148,170,210,.2); }
+    .ch-dot { width:.8rem; height:.8rem; border-radius:.25rem; flex-shrink:0; }
+  </style>
+  <div class="ch-card mt-4" id="spendChart">
+    <div class="ch-head">
+      <div class="font-extrabold text-base"><i class="fa-solid fa-chart-pie mr-1.5"></i>Where did the money go — {{ label }}</div>
+      <div class="text-[11px] opacity-90">Every expenditure item with its share of the total spending (Hostel + Canteen + Home).</div>
+    </div>
+    <div class="ch-tiles">
+      <div class="ch-tile" style="background:linear-gradient(135deg,#10B981,#059669)"><div class="l">Total income</div><div class="v">{{ rs(chart.income_total) }}</div></div>
+      <div class="ch-tile" style="background:linear-gradient(135deg,#F43F5E,#E11D48)"><div class="l">Total expenditure</div><div class="v">{{ rs(chart.expense_total) }}</div></div>
+      <div class="ch-tile" style="background:linear-gradient(135deg,{{ '#3B82F6,#1D4ED8' if chart.net >= 0 else '#F59E0B,#D97706' }})"><div class="l">{{ 'Profit' if chart.net >= 0 else 'Loss' }} (income − expenditure)</div><div class="v">{{ amt(chart.net) }}</div></div>
+    </div>
+
+    {% if chart.expense_total > 0 %}
+    <div class="px-3 pb-2" style="display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:center">
+      <svg class="ch-donut" viewBox="0 0 200 200" width="210" height="210" role="img" aria-label="Donut chart of expenditure by item">
+        <circle cx="100" cy="100" r="{{ chart.radius }}" fill="none" stroke="#1B386B" stroke-width="30"></circle>
+        <g transform="rotate(-90 100 100)">
+          {% for sl in chart.slices %}
+          <circle cx="100" cy="100" r="{{ chart.radius }}" fill="none" stroke="{{ sl.color }}" stroke-width="30"
+                  stroke-dasharray="{{ sl.dash }} {{ chart.circ - sl.dash }}" stroke-dashoffset="{{ sl.offset }}"><title>{{ sl.label }}: {{ rs(sl.total) }} ({{ sl.pct }}%)</title></circle>
+          {% endfor %}
+        </g>
+        <text x="100" y="92" text-anchor="middle" font-size="11" fill="#C3D2EC" font-weight="700">TOTAL SPENT</text>
+        <text x="100" y="114" text-anchor="middle" font-size="19" fill="#F1F5FC" font-weight="800">{{ rs(chart.expense_total) }}</text>
+        <text x="100" y="130" text-anchor="middle" font-size="10" fill="#8CA2C6">{{ chart.item_count }} item{{ 's' if chart.item_count != 1 else '' }}</text>
+      </svg>
+      <div style="flex:1;min-width:13rem">
+        <div class="text-[11px] font-bold text-slate-400 mb-1">BY SECTION</div>
+        {% for c in chart.categories %}
+        <div class="mb-2">
+          <div class="flex justify-between text-sm"><span class="font-bold text-slate-700"><span class="ch-dot" style="background:{{ c.color }};display:inline-block;vertical-align:-1px;margin-right:.35rem"></span>{{ c.name }}</span><span><b>{{ rs(c.total) }}</b> <span class="text-slate-400 text-xs">· {{ c.pct }}%</span></span></div>
+          <div class="ch-bar"><i style="width:{{ c.pct }}%;background:{{ c.color }}"></i></div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="px-4 pb-3 pt-1">
+      <div class="text-[11px] font-bold text-slate-400 mb-1">EVERY ITEM · BIGGEST FIRST</div>
+      <div style="max-height:22rem;overflow:auto">
+        {% for it in chart.rows %}
+        <div class="ch-it">
+          <span class="ch-dot" style="background:{{ it.color }}"></span>
+          <div class="min-w-0 flex-1">
+            <div class="flex justify-between gap-2 text-sm"><span class="font-semibold text-slate-700 truncate">{{ it.label }}</span><b class="shrink-0">{{ rs(it.total) }}</b></div>
+            <div class="flex items-center gap-2 mt-1"><div class="ch-bar flex-1"><i style="width:{{ it.pct }}%;background:{{ it.color }}"></i></div><span class="text-xs font-extrabold text-slate-600" style="min-width:2.9rem;text-align:right">{{ it.pct }}%</span></div>
+            <div class="text-[10px] text-slate-400">{{ it.cats }}{% if it.count > 1 %} · added {{ it.count }} times{% endif %}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="flex justify-between text-sm font-extrabold text-slate-800 pt-2 mt-1" style="border-top:2px solid rgba(148,170,210,.35)"><span>Total expenditure</span><span>{{ rs(chart.expense_total) }} · 100%</span></div>
+    </div>
+    {% else %}
+    <div class="text-center text-sm text-slate-400 py-8 px-4"><i class="fa-regular fa-face-smile mr-1"></i>No expenses added for {{ label }} yet — the chart appears as soon as you add items below.</div>
+    {% endif %}
+    <div class="px-4 pb-4 text-[11px] text-slate-400 leading-relaxed">Total income = rent collected + guest money + all income typed in (Hostel, Canteen, Home). Profit = Total income − Total expenditure. Percentage = the item’s amount ÷ total expenditure.</div>
   </div>
 
   <!-- ===== STEP 2 : add ===== -->
@@ -571,6 +653,14 @@ document.addEventListener('DOMContentLoaded', function () {
       calcExp(); calcInc();
       form.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }).catch(function () { note(el, 'err', 'Could not reach the server. Check your internet and try again.'); });
+  });
+
+  /* ---------- delete a whole month ---------- */
+  var dm = document.getElementById('delMonthForm');
+  if (dm) dm.addEventListener('submit', function (event) {
+    var lbl = dm.dataset.label || 'this month';
+    if (!window.confirm('Delete ALL expenditure and income entries of ' + lbl + '?\n\nTip: press Download first to keep a PDF copy.\nRent from students and guest money are NOT deleted.\nThis cannot be undone.')) { event.preventDefault(); return; }
+    if (!window.confirm('Are you sure? Every Hostel, Canteen and Home entry of ' + lbl + ' will be removed.')) event.preventDefault();
   });
 
   /* ---------- delete confirm ---------- */

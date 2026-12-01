@@ -231,6 +231,56 @@ def report_for(db, ctx, which):
     return month_report(db, ctx, key, data)
 
 
+def month_detail(db, ctx, key):
+    """The actual rows behind a month's figures, so the admin can tick them against the physical register:
+    every rent payment counted (with a flag for students who have LEFT), the guests and the typed-in income."""
+    pay_date = ctx['pay_date']
+    live = set()
+    try:
+        live = {r['id'] for r in db.execute('SELECT id FROM students').fetchall()}
+    except Exception:
+        pass
+    pays = []
+    for p in collect_payments(db, ctx, fresh=True):
+        try:
+            d = pay_date(p)
+        except Exception:
+            continue
+        if _month_key(d) != key:
+            continue
+        sid = p.get('student_id')
+        mode = p.get('payment_mode') or 'Online'
+        pays.append({'date': d.isoformat(), 'name': p.get('name') or '-', 'hostel': p.get('hostel') or '-',
+                     'room': ctx['room_label'](p.get('room_number')) if p.get('room_number') is not None else '-',
+                     'amount': round(float(p.get('amount') or 0), 2), 'mode': mode,
+                     'left': (sid is None or sid not in live)})
+    pays.sort(key=lambda x: (x['hostel'], x['date'], x['name'].lower()))
+    guests = []
+    try:
+        for r in db.execute("SELECT name, check_in, amount_paid FROM guests WHERE substr(check_in,1,7)=%s ORDER BY check_in", (key,)).fetchall():
+            if float(r['amount_paid'] or 0) > 0:
+                guests.append({'name': r['name'], 'date': r['check_in'], 'amount': round(float(r['amount_paid']), 2)})
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
+    typed = []
+    try:
+        for r in db.execute("SELECT category, amount, income_date, note FROM other_income WHERE substr(income_date,1,7)=%s ORDER BY income_date", (key,)).fetchall():
+            typed.append({'section': r['category'], 'date': r['income_date'], 'note': r['note'] or '', 'amount': round(float(r['amount'] or 0), 2)})
+        for r in db.execute("SELECT amount, income_date, note FROM canteen_income WHERE substr(income_date,1,7)=%s ORDER BY income_date", (key,)).fetchall():
+            typed.append({'section': 'Canteen', 'date': r['income_date'], 'note': r['note'] or '', 'amount': round(float(r['amount'] or 0), 2)})
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
+    left_total = round(sum(x['amount'] for x in pays if x['left']), 2)
+    return {'payments': pays, 'guests': guests, 'typed': typed, 'left_total': left_total,
+            'left_count': sum(1 for x in pays if x['left'])}
+
+
 def register(app, ctx):
     login_required = ctx['login_required']
 
@@ -253,5 +303,5 @@ def register(app, ctx):
                 pass
         return render_template('profit_loss.html',
                                r=month_report(db, ctx, key, data), allt=all_time_report(db, ctx, data),
-                               rows=trend(db, ctx, 6, data), key=key, this_key=this_key, last_key=last_key,
+                               rows=trend(db, ctx, 6, data), detail=month_detail(db, ctx, key), key=key, this_key=this_key, last_key=last_key,
                                purged=purged)

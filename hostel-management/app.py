@@ -892,6 +892,20 @@ def check_capacity(db, hostel, room_number, sharing, exclude_id=None):
     return True, None
 
 
+def left_since_clause(db):
+    """(SQL, params) that picks the students who LEFT since the last Delete All Data.
+
+    WHY: this used to pick "students deleted in the CURRENT CALENDAR MONTH". On the 1st of a new month that
+    changed at midnight, so if Delete All Data was not run on the last day of the month, the money paid by
+    students who left (and was still part of the old month's figures) suddenly vanished from Total Paid.
+    Now a student who left stays counted until Delete All Data is run (the next Delete All closes them),
+    no matter what the date is. Before the very first Delete All we fall back to the calendar month."""
+    row = db.execute("SELECT created_at FROM data_cleanups WHERE status='DELETED' ORDER BY id DESC LIMIT 1").fetchone()
+    if row and row['created_at']:
+        return 'deleted_at > %s', (row['created_at'],)
+    return 'deleted_cycle = %s', (current_cycle(),)
+
+
 def get_stats(db):
     row = db.execute('''
         SELECT COUNT(*) AS total,
@@ -907,8 +921,9 @@ def get_stats(db):
     # student again, so nothing is ever counted twice.
     left_paid, left_count = 0, 0
     try:
+        left_sql, left_args = left_since_clause(db)
         left = db.execute('SELECT COALESCE(SUM(amount_paid), 0) AS p, COUNT(*) AS n FROM deleted_students '
-                          'WHERE deleted_cycle = %s AND COALESCE(amount_paid, 0) > 0', (current_cycle(),)).fetchone()
+                          'WHERE ' + left_sql + ' AND COALESCE(amount_paid, 0) > 0', left_args).fetchone()
         left_paid, left_count = float(left['p'] or 0), int(left['n'] or 0)
     except Exception:
         try:
@@ -1987,8 +2002,27 @@ def admin_dashboard():
     now = now_ist()
     greeting = 'Good morning' if now.hour < 12 else ('Good afternoon' if now.hour < 17 else 'Good evening')
 
+    # Month-end reminder: Delete All Data was not run on the last day of the previous month.
+    month_end_notice = None
+    try:
+        t = today_ist()
+        prev_end = t.replace(day=1) - timedelta(days=1)
+        cleared = get_cleared_on(db)
+        if t.day <= 7 and (cleared is None or cleared < prev_end):
+            left_sql, left_args = left_since_clause(db)
+            lf = db.execute('SELECT COALESCE(SUM(amount_paid),0) AS p, COUNT(*) AS n FROM deleted_students WHERE '
+                            + left_sql + ' AND COALESCE(amount_paid,0) > 0', left_args).fetchone()
+            month_end_notice = {'label': cycle_label(prev_end.strftime('%Y-%m')), 'left_paid': float(lf['p'] or 0),
+                                'left_count': int(lf['n'] or 0)}
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
+
     return render_template(
         'admin.html',
+        month_end_notice=month_end_notice,
         stats=stats,
         rooms_structure=rooms_structure,
         hostels=HOSTELS,
@@ -3677,9 +3711,10 @@ def build_calculation(db, card):
             groups.append({'title': gtitle, 'rooms': room_list, 'value': gval,
                            'formula': ' + '.join(f"{r['value']:,.0f}" for r in room_list)})
     if kind == 'paid' and not only_hostel:
+        left_sql, left_args = left_since_clause(db)
         left_rows = db.execute('SELECT id, name, contact, hostel, room_number, amount_paid FROM deleted_students '
-                               'WHERE deleted_cycle = %s AND COALESCE(amount_paid, 0) > 0 '
-                               'ORDER BY hostel, room_number, LOWER(name)', (current_cycle(),)).fetchall()
+                               'WHERE ' + left_sql + ' AND COALESCE(amount_paid, 0) > 0 '
+                               'ORDER BY hostel, room_number, LOWER(name)', left_args).fetchall()
         lrooms = {}
         for r in left_rows:
             lrooms.setdefault((r['hostel'], r['room_number']), []).append(
@@ -3692,7 +3727,7 @@ def build_calculation(db, card):
                                'value': sum(i['value'] for i in items),
                                'formula': ' + '.join(f"{i['value']:,.0f}" for i in items)})
         if lroom_list:
-            groups.append({'title': 'Students who LEFT this month (their payment is kept)', 'rooms': lroom_list,
+            groups.append({'title': 'Students who LEFT since the last Delete All Data (their payment is kept)', 'rooms': lroom_list,
                            'value': sum(r['value'] for r in lroom_list),
                            'formula': ' + '.join(f"{r['value']:,.0f}" for r in lroom_list)})
     grand = sum(g['value'] for g in groups)
@@ -4009,6 +4044,26 @@ def expenditure():
         return redirect(url_for('expenditure', month=key))
 
     # ---- GET: build the month's picture, section by section (Hostel, Canteen, Home) ----
+    pic = _expenditure_picture(db, key)
+    secs, overall = pic['secs'], pic['overall']
+    this_key, last_key = _expense_month_keys()
+    default_date = today.isoformat() if key == this_key else f'{key}-01'
+    return render_template('expenditure.html', key=key, label=cycle_label(key), secs=secs, overall=overall,
+                           chart=pic['chart'], sections=INCOME_SECTIONS, categories=EXPENSE_CATEGORIES,
+                           this_key=this_key, last_key=last_key, default_date=default_date,
+                           today_iso=today.isoformat())
+
+
+
+CHART_COLORS = ['#4F46E5', '#F59E0B', '#10B981', '#EF4444', '#06B6D4', '#EC4899', '#84CC16', '#8B5CF6',
+                '#F97316', '#14B8A6', '#3B82F6', '#E11D48', '#A3E635', '#0EA5E9']
+CHART_OTHER_COLOR = '#94A3B8'
+CHART_TOP_ITEMS = 12
+
+
+def _expenditure_picture(db, key):
+    """Everything the Expenditure page (and its PDF) shows for one month: sections, totals and the
+    'where did the money go' chart (every item with its share of the total spending)."""
     like = key + '-%'
     expenses = [dict(r) for r in db.execute(
         'SELECT * FROM expenses WHERE expense_date LIKE %s ORDER BY expense_date DESC, id DESC', (like,)).fetchall()]
@@ -4064,12 +4119,170 @@ def expenditure():
     overall['net'] = round(secs['Hostel']['net'] + secs['Canteen']['net'], 2)
     overall['after_home'] = round(overall['net'] + secs['Home']['net'], 2)
 
-    this_key, last_key = _expense_month_keys()
-    default_date = today.isoformat() if key == this_key else f'{key}-01'
-    return render_template('expenditure.html', key=key, label=cycle_label(key), secs=secs, overall=overall,
-                           sections=INCOME_SECTIONS, categories=EXPENSE_CATEGORIES,
-                           this_key=this_key, last_key=last_key, default_date=default_date,
-                           today_iso=today.isoformat())
+
+    # ---- the colourful chart: every expense item with its percentage of the month's total spending ----
+    exp_total = round(sum((e['total'] or 0) for e in expenses if e['category'] in INCOME_SECTIONS), 2)
+    by_item = {}
+    for e in expenses:
+        if e['category'] not in INCOME_SECTIONS:
+            continue
+        k = re.sub(r'\s+', ' ', (e['item'] or '').strip()).lower() or '(no name)'
+        it = by_item.setdefault(k, {'label': re.sub(r'\s+', ' ', (e['item'] or '').strip()) or '(no name)',
+                                    'total': 0.0, 'count': 0, 'cats': set()})
+        it['total'] += e['total'] or 0
+        it['count'] += 1
+        it['cats'].add(e['category'])
+    items = sorted(by_item.values(), key=lambda x: -x['total'])
+    for i, it in enumerate(items):
+        it['total'] = round(it['total'], 2)
+        it['pct'] = round(it['total'] * 100.0 / exp_total, 1) if exp_total else 0.0
+        it['cats'] = ' / '.join(sorted(it['cats']))
+        it['color'] = CHART_COLORS[i % len(CHART_COLORS)] if i < CHART_TOP_ITEMS else CHART_OTHER_COLOR
+    top = items[:CHART_TOP_ITEMS]
+    rest = items[CHART_TOP_ITEMS:]
+    slices = [{'label': t['label'], 'total': t['total'], 'pct': t['pct'], 'color': t['color']} for t in top]
+    if rest:
+        rt = round(sum(r['total'] for r in rest), 2)
+        slices.append({'label': 'Other items (%d)' % len(rest), 'total': rt,
+                       'pct': round(rt * 100.0 / exp_total, 1) if exp_total else 0.0, 'color': CHART_OTHER_COLOR})
+    radius = 70.0
+    circ = 2 * 3.141592653589793 * radius
+    run = 0.0
+    for sl in slices:
+        frac = (sl['total'] / exp_total) if exp_total else 0
+        sl['dash'] = round(frac * circ, 2)
+        sl['offset'] = round(-run * circ, 2)
+        run += frac
+    cats = []
+    for name, col in (('Hostel', '#4F46E5'), ('Canteen', '#F59E0B'), ('Home', '#10B981')):
+        v = secs[name]['expense']
+        cats.append({'name': name, 'total': v, 'color': col,
+                     'pct': round(v * 100.0 / exp_total, 1) if exp_total else 0.0})
+    income_all = round(secs['Hostel']['income_total'] + secs['Canteen']['income_total'] + secs['Home']['income_total'], 2)
+    chart = {'rows': items, 'slices': slices, 'circ': round(circ, 2), 'radius': radius, 'categories': cats,
+             'expense_total': exp_total, 'income_total': income_all,
+             'net': round(income_all - exp_total, 2), 'item_count': len(items)}
+    return {'secs': secs, 'overall': overall, 'chart': chart, 'expenses': expenses}
+
+
+def _expenditure_pdf(db, key):
+    """One-month Expenditure report (PDF): totals, a pie chart and every item with its percentage."""
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics.charts.piecharts import Pie
+    pic = _expenditure_picture(db, key)
+    ch, secs, overall = pic['chart'], pic['secs'], pic['overall']
+    styles = _pdf_styles()
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm, bottomMargin=18 * mm,
+                            title=f'Expenditure {cycle_label(key)}')
+    story = [Paragraph('Padmavathi Boys Hostel', styles['MainTitle']),
+             Paragraph(f'Expenditure &amp; Income report &mdash; {xml_escape(cycle_label(key))}', styles['SubTitle'])]
+    rs_ = lambda v: f"Rs. {float(v or 0):,.0f}"
+    head = [['Total income', 'Total expenditure', 'Net (income - expenditure)'],
+            [rs_(ch['income_total']), rs_(ch['expense_total']), ('-' if ch['net'] < 0 else '') + rs_(abs(ch['net']))]]
+    t = Table(head, colWidths=[58 * mm] * 3)
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E3A8A')), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                           ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'), ('FONTSIZE', (0, 0), (-1, 0), 9),
+                           ('FONTSIZE', (0, 1), (-1, 1), 13), ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                           ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#EEF2FF')),
+                           ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+                           ('GRID', (0, 0), (-1, -1), .5, colors.white)]))
+    story += [t, Spacer(1, 6)]
+    sec_rows = [['Section', 'Income', 'Expenditure', 'Profit / Net']]
+    for n in INCOME_SECTIONS:
+        sec_rows.append([n, rs_(secs[n]['income_total']), rs_(secs[n]['expense']),
+                         ('-' if secs[n]['net'] < 0 else '') + rs_(abs(secs[n]['net']))])
+    sec_rows.append(['Overall (Hostel + Canteen)', rs_(overall['income']), rs_(overall['expense']),
+                     ('-' if overall['net'] < 0 else '') + rs_(abs(overall['net']))])
+    t = Table(sec_rows, colWidths=[62 * mm, 38 * mm, 38 * mm, 38 * mm])
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#E0E7FF')), ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                           ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'), ('FONTSIZE', (0, 0), (-1, -1), 9),
+                           ('ALIGN', (1, 0), (-1, -1), 'RIGHT'), ('GRID', (0, 0), (-1, -1), .4, colors.HexColor('#CBD5E1')),
+                           ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4)]))
+    story += [t, Spacer(1, 10)]
+    if ch['expense_total'] > 0:
+        d = Drawing(170 * mm, 62 * mm)
+        pie = Pie()
+        pie.x, pie.y, pie.width, pie.height = 8 * mm, 4 * mm, 54 * mm, 54 * mm
+        pie.data = [max(sl['total'], 0.01) for sl in ch['slices']]
+        pie.labels = None
+        for i, sl in enumerate(ch['slices']):
+            pie.slices[i].fillColor = colors.HexColor(sl['color'])
+            pie.slices[i].strokeColor = colors.white
+        d.add(pie)
+        from reportlab.graphics.shapes import String, Rect
+        y = 56 * mm
+        for sl in ch['slices'][:14]:
+            d.add(Rect(72 * mm, y - 1, 3 * mm, 3 * mm, fillColor=colors.HexColor(sl['color']), strokeColor=None))
+            d.add(String(77 * mm, y, f"{sl['label'][:30]}  -  {sl['pct']:.1f}%  ({rs_(sl['total'])})", fontSize=8, fontName='Helvetica'))
+            y -= 4.2 * mm
+        story += [Paragraph('Where the money went', styles['RoomHeading']), d, Spacer(1, 6)]
+    rows = [['#', 'Item', 'Section', 'Times', 'Amount', '% of spending']]
+    for i, it in enumerate(ch['rows'], 1):
+        rows.append([str(i), Paragraph(xml_escape(it['label']), styles['Normal']), it['cats'], str(it['count']), rs_(it['total']), f"{it['pct']:.1f}%"])
+    rows.append(['', 'TOTAL', '', '', rs_(ch['expense_total']), '100%'])
+    t = Table(rows, colWidths=[9 * mm, 66 * mm, 30 * mm, 14 * mm, 28 * mm, 29 * mm], repeatRows=1)
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E3A8A')), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                           ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'), ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
+                           ('FONTSIZE', (0, 0), (-1, -1), 8.5), ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
+                           ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                           ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, colors.HexColor('#F8FAFC')]),
+                           ('GRID', (0, 0), (-1, -1), .3, colors.HexColor('#CBD5E1'))]))
+    story += [Paragraph('Every item, biggest first', styles['RoomHeading']), t, Spacer(1, 10)]
+    story.append(Paragraph('All entries (newest first)', styles['RoomHeading']))
+    ent = [['Date', 'Section', 'Entry', 'Type', 'Amount']]
+    for n in INCOME_SECTIONS:
+        for e in secs[n]['entries']:
+            ent.append([e['date'], n, Paragraph(xml_escape(str(e['label'])), styles['Normal']),
+                        'Income' if e['type'] == 'income' else 'Expense', rs_(e['amount'])])
+    if len(ent) == 1:
+        ent.append(['-', '-', 'No typed-in entries this month', '-', '-'])
+    t = Table(ent, colWidths=[24 * mm, 22 * mm, 74 * mm, 20 * mm, 30 * mm], repeatRows=1)
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#E0E7FF')), ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                           ('FONTSIZE', (0, 0), (-1, -1), 8), ('ALIGN', (4, 0), (4, -1), 'RIGHT'),
+                           ('GRID', (0, 0), (-1, -1), .3, colors.HexColor('#CBD5E1'))]))
+    story.append(t)
+    story.append(Spacer(1, 6))
+    story.append(Paragraph('Rent from students and guest money are counted automatically (see the Profit / Loss page); '
+                           'they are not typed entries, so they are not in the list above.', styles['EmptyRoom']))
+    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    buf.seek(0)
+    return buf
+
+
+@app.route('/admin/expenditure/download', endpoint='expenditure_download')
+@login_required
+def expenditure_download():
+    key = _expense_month_key()
+    buf = _expenditure_pdf(get_db(), key)
+    return send_file(buf, as_attachment=True, download_name=f'expenditure_{key}.pdf', mimetype='application/pdf')
+
+
+@app.route('/admin/expenditure/delete-month', methods=['POST'], endpoint='expenditure_delete_month')
+@login_required
+def expenditure_delete_month():
+    """Deletes every expense and every typed-in income entry (Hostel, Canteen, Home) of ONE month.
+    Rent from students and guest money are NOT touched: they live on the Payments / Guests pages."""
+    key = (request.form.get('month') or '').strip()
+    try:
+        key = datetime.strptime(key, '%Y-%m').strftime('%Y-%m')
+    except ValueError:
+        flash('Choose a valid month.', 'error')
+        return redirect(url_for('expenditure'))
+    if not validate_csrf(request.form.get('csrf_token')):
+        flash('Security check failed. Please try again.', 'error')
+        return redirect(url_for('expenditure', month=key))
+    db = get_db()
+    like = key + '-%'
+    n1 = db.execute('SELECT COUNT(*) AS n FROM expenses WHERE expense_date LIKE %s', (like,)).fetchone()['n'] or 0
+    n2 = db.execute('SELECT COUNT(*) AS n FROM canteen_income WHERE income_date LIKE %s', (like,)).fetchone()['n'] or 0
+    n3 = db.execute('SELECT COUNT(*) AS n FROM other_income WHERE income_date LIKE %s', (like,)).fetchone()['n'] or 0
+    db.execute('DELETE FROM expenses WHERE expense_date LIKE %s', (like,))
+    db.execute('DELETE FROM canteen_income WHERE income_date LIKE %s', (like,))
+    db.execute('DELETE FROM other_income WHERE income_date LIKE %s', (like,))
+    db.commit()
+    flash(f'{cycle_label(key)} expenditure deleted: {n1} expense(s) and {n2 + n3} income entr{"y" if n2 + n3 == 1 else "ies"} removed.', 'success')
+    return redirect(url_for('expenditure', month=key))
 
 
 # ---- edit / delete ONE payment ----------------------------------------------------------------

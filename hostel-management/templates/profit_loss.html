@@ -5,6 +5,30 @@
 {% block content %}
 {% set money = '{:,.0f}' %}
 {% macro amt(v) %}{{ '' if v >= 0 else '−' }}₹{{ money.format(v|abs) }}{% endmacro %}
+<style>
+  .ex-click { cursor:pointer; transition: background .15s, box-shadow .15s; }
+  .ex-click:hover { box-shadow:0 0 0 2px #C7D2FE; }
+  .ex-i { display:inline-flex; width:1.05rem; height:1.05rem; border-radius:50%; background:#E0E7FF; color:#3730A3; font-size:.62rem; font-weight:800;
+          align-items:center; justify-content:center; margin-left:.3rem; vertical-align:middle; font-style:normal; }
+  .ex-row.ex-click { padding:.2rem .35rem; margin:0 -.35rem; border-radius:.5rem; }
+  .ex-row.ex-click:hover { background:#EEF2FF; }
+  #exModal { position:fixed; inset:0; z-index:90; display:none; align-items:flex-end; justify-content:center; background:rgba(15,23,42,.55); padding:.6rem; }
+  #exModal.on { display:flex; }
+  #exBox { background:linear-gradient(145deg,#12284F,#0C1F40); border:1px solid rgba(148,170,210,.3); color:#F1F5FC; width:100%; max-width:34rem; max-height:86vh; overflow:auto; border-radius:1.2rem; padding:1.1rem 1.1rem 1.2rem; box-shadow:0 20px 50px rgba(0,0,0,.35); }
+  @media (min-width:640px){ #exModal{ align-items:center; } }
+  .ex-sum { background:rgba(59,130,246,.2); border-radius:.8rem; padding:.7rem .8rem; font-weight:800; color:#DCE8FF; }
+  .ex-step { display:flex; gap:.6rem; margin:.55rem 0; font-size:.86rem; color:#C3D2EC; line-height:1.4; }
+  .ex-step .n { flex:0 0 1.5rem; height:1.5rem; border-radius:50%; background:#1E3A8A; color:#fff; font-weight:800; font-size:.72rem; display:flex; align-items:center; justify-content:center; }
+  .ex-step b { color:#fff; }
+  .ex-warn { background:rgba(245,158,11,.16); border:1px solid rgba(252,211,77,.55); color:#FBD38D; border-radius:.8rem; padding:.6rem .75rem; font-size:.8rem; line-height:1.4; margin-top:.6rem; }
+  .ex-ok { background:rgba(16,185,129,.15); border:1px solid rgba(110,231,168,.5); color:#9BF0C4; border-radius:.8rem; padding:.6rem .75rem; font-size:.8rem; line-height:1.4; margin-top:.6rem; }
+  .ck-table { width:100%; font-size:.78rem; border-collapse:collapse; }
+  .ck-table th { text-align:left; color:#8CA2C6; font-weight:700; padding:.35rem .4rem; border-bottom:1px solid rgba(148,170,210,.3); position:sticky; top:0; background:#12284F; }
+  .ck-table td { padding:.35rem .4rem; border-bottom:1px solid rgba(148,170,210,.15); }
+  .ck-table td.r, .ck-table th.r { text-align:right; }
+  .ck-left { background:rgba(245,158,11,.18); }
+  .pill-left { background:#F59E0B; color:#fff; font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; }
+</style>
 <div class="max-w-3xl mx-auto animate-slide-up">
 
   <!-- Header -->
@@ -15,7 +39,7 @@
     </a>
     <div class="min-w-0">
       <h1 class="text-2xl font-bold text-slate-800">Profit / Loss</h1>
-      <p class="text-slate-500 text-sm">Hostel, Canteen and Overall for {{ r.label }}.</p>
+      <p class="text-slate-500 text-sm">Hostel, Canteen and Overall for {{ r.label }}. <b class="text-primary">Tap any figure to see exactly how it is calculated.</b></p>
     </div>
   </div>
 
@@ -33,11 +57,11 @@
   </div>
 
   <!-- OVERALL -->
-  <div class="card p-5 mb-4 text-center border-l-4 {{ 'border-success' if r.overall_net >= 0 else 'border-danger' }}">
-    <div class="text-[11px] text-slate-400"><i class="fa-solid fa-scale-balanced mr-1"></i>Overall {{ 'profit' if r.overall_net >= 0 else 'loss' }} · {{ r.label }}</div>
+  <div class="card p-5 mb-4 text-center border-l-4 ex-click {{ 'border-success' if r.overall_net >= 0 else 'border-danger' }}" data-ex="overall">
+    <div class="text-[11px] text-slate-400"><i class="fa-solid fa-scale-balanced mr-1"></i>Overall {{ 'profit' if r.overall_net >= 0 else 'loss' }} · {{ r.label }}<i class="ex-i">i</i></div>
     <div class="text-3xl font-extrabold {{ 'text-success' if r.overall_net >= 0 else 'text-danger' }}">{{ amt(r.overall_net) }}</div>
     <div class="text-[11px] text-slate-400 mt-1">Hostel {{ amt(r.hostel_net) }} + Canteen {{ amt(r.canteen_net) }}</div>
-    <div class="mt-3 pt-3 border-t border-slate-100 text-sm">
+    <div class="mt-3 pt-3 border-t border-slate-100 text-sm ex-click" data-ex="home">
       <span class="text-slate-500">After Home money (income ₹{{ money.format(r.home_income) }} − spending ₹{{ money.format(r.home_expense) }}):</span>
       <b class="{{ 'text-success' if r.overall_after_home >= 0 else 'text-danger' }}">{{ amt(r.overall_after_home) }}</b>
     </div>
@@ -46,28 +70,28 @@
   <!-- HOSTEL + CANTEEN -->
   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
     <div class="card p-4">
-      <div class="flex items-center justify-between mb-2">
-        <div class="font-bold text-slate-700"><i class="fa-solid fa-building mr-1 text-primary"></i>Hostel</div>
+      <div class="flex items-center justify-between mb-2 ex-click" data-ex="hostel">
+        <div class="font-bold text-slate-700"><i class="fa-solid fa-building mr-1 text-primary"></i>Hostel<i class="ex-i">i</i></div>
         <div class="font-extrabold {{ 'text-success' if r.hostel_net >= 0 else 'text-danger' }}">{{ amt(r.hostel_net) }}</div>
       </div>
       <div class="text-sm space-y-1">
-        <div class="flex justify-between"><span class="text-slate-500">Rent collected</span><b>₹{{ money.format(r.rent_total) }}</b></div>
+        <div class="flex justify-between ex-row ex-click" data-ex="rent"><span class="text-slate-500">Rent collected<i class="ex-i">i</i></span><b>₹{{ money.format(r.rent_total) }}</b></div>
         <div class="flex justify-between pl-3 text-xs text-slate-400"><span>Old Hostel</span><span>₹{{ money.format(r.rent_old) }}</span></div>
         <div class="flex justify-between pl-3 text-xs text-slate-400"><span>New Hostel</span><span>₹{{ money.format(r.rent_new) }}</span></div>
         <div class="flex justify-between pl-3 text-xs text-slate-400"><span>Cash / Online</span><span>₹{{ money.format(r.rent_cash) }} / ₹{{ money.format(r.rent_online) }}</span></div>
-        <div class="flex justify-between"><span class="text-slate-500">Guest income</span><b>₹{{ money.format(r.guest_income) }}</b></div>
-        <div class="flex justify-between"><span class="text-slate-500">Other hostel income (entered)</span><b>₹{{ money.format(r.hostel_other_income) }}</b></div>
-        <div class="flex justify-between"><span class="text-slate-500">Hostel expenses</span><b class="text-danger">₹{{ money.format(r.hostel_expense) }}</b></div>
+        <div class="flex justify-between ex-row ex-click" data-ex="guest"><span class="text-slate-500">Guest income<i class="ex-i">i</i></span><b>₹{{ money.format(r.guest_income) }}</b></div>
+        <div class="flex justify-between ex-row ex-click" data-ex="other"><span class="text-slate-500">Other hostel income (entered)<i class="ex-i">i</i></span><b>₹{{ money.format(r.hostel_other_income) }}</b></div>
+        <div class="flex justify-between ex-row ex-click" data-ex="hexp"><span class="text-slate-500">Hostel expenses<i class="ex-i">i</i></span><b class="text-danger">₹{{ money.format(r.hostel_expense) }}</b></div>
       </div>
     </div>
     <div class="card p-4">
-      <div class="flex items-center justify-between mb-2">
-        <div class="font-bold text-slate-700"><i class="fa-solid fa-utensils mr-1 text-primary"></i>Canteen</div>
+      <div class="flex items-center justify-between mb-2 ex-click" data-ex="canteen">
+        <div class="font-bold text-slate-700"><i class="fa-solid fa-utensils mr-1 text-primary"></i>Canteen<i class="ex-i">i</i></div>
         <div class="font-extrabold {{ 'text-success' if r.canteen_net >= 0 else 'text-danger' }}">{{ amt(r.canteen_net) }}</div>
       </div>
       <div class="text-sm space-y-1">
-        <div class="flex justify-between"><span class="text-slate-500">Canteen income</span><b>₹{{ money.format(r.canteen_income) }}</b></div>
-        <div class="flex justify-between"><span class="text-slate-500">Canteen expenses</span><b class="text-danger">₹{{ money.format(r.canteen_expense) }}</b></div>
+        <div class="flex justify-between ex-row ex-click" data-ex="cin"><span class="text-slate-500">Canteen income<i class="ex-i">i</i></span><b>₹{{ money.format(r.canteen_income) }}</b></div>
+        <div class="flex justify-between ex-row ex-click" data-ex="cexp"><span class="text-slate-500">Canteen expenses<i class="ex-i">i</i></span><b class="text-danger">₹{{ money.format(r.canteen_expense) }}</b></div>
       </div>
       <a href="{{ url_for('expenditure', month=key) }}" class="inline-block mt-3 text-xs font-bold text-primary">Add / see entries →</a>
     </div>
@@ -75,9 +99,9 @@
 
   <!-- Totals line -->
   <div class="grid grid-cols-3 gap-2 mb-6 text-center">
-    <div class="card p-3"><div class="text-[11px] text-slate-400">Total income</div><div class="font-bold text-slate-800">₹{{ money.format(r.total_income) }}</div></div>
-    <div class="card p-3"><div class="text-[11px] text-slate-400">Total expenses</div><div class="font-bold text-danger">₹{{ money.format(r.total_expense) }}</div></div>
-    <div class="card p-3"><div class="text-[11px] text-slate-400">Payments counted</div><div class="font-bold text-slate-800">{{ r.payments_count }}</div></div>
+    <div class="card p-3 ex-click" data-ex="tin"><div class="text-[11px] text-slate-400">Total income<i class="ex-i">i</i></div><div class="font-bold text-slate-800">₹{{ money.format(r.total_income) }}</div></div>
+    <div class="card p-3 ex-click" data-ex="texp"><div class="text-[11px] text-slate-400">Total expenses<i class="ex-i">i</i></div><div class="font-bold text-danger">₹{{ money.format(r.total_expense) }}</div></div>
+    <div class="card p-3 ex-click" data-ex="rent"><div class="text-[11px] text-slate-400">Payments counted<i class="ex-i">i</i></div><div class="font-bold text-slate-800">{{ r.payments_count }}</div></div>
   </div>
 
   <!-- 6-month trend -->
@@ -109,8 +133,53 @@
     <div class="text-[11px] text-slate-400">Overall {{ 'profit' if allt.overall_net >= 0 else 'loss' }} · Hostel {{ amt(allt.hostel_net) }} · Canteen {{ amt(allt.canteen_net) }} · after Home {{ amt(allt.overall_after_home) }}</div>
   </div>
 
+  <!-- CHECK AGAINST YOUR PAPER REGISTER -->
+  <details class="card p-4 mb-4" id="checkList">
+    <summary class="cursor-pointer font-bold text-slate-700"><i class="fa-solid fa-list-check mr-1 text-primary"></i>Check against your paper register — every payment counted in {{ r.label }}
+      <span class="text-xs font-normal text-slate-400">(tap to open)</span></summary>
+    <p class="text-xs text-slate-500 mt-2 leading-relaxed">This is the full list of payments behind <b>Rent collected ₹{{ money.format(r.rent_total) }}</b>.
+      Tick each line against your physical document. A payment is counted in the month of the <b>date it was paid</b> — whether or not Delete All Data was run.
+      Lines marked <span class="pill-left" style="margin:0">LEFT</span> belong to students who are no longer in the hostel; their money is still real income, so it is counted.</p>
+    <div style="max-height:22rem;overflow:auto;margin-top:.5rem">
+    <table class="ck-table">
+      <thead><tr><th>#</th><th>Date</th><th>Student</th><th>Hostel · Room</th><th>Mode</th><th class="r">Amount</th></tr></thead>
+      <tbody>
+      {% for p in detail.payments %}
+        <tr class="{{ 'ck-left' if p.left }}">
+          <td>{{ loop.index }}</td><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}</td>
+          <td>{{ p.name }}{% if p.left %}<span class="pill-left">LEFT</span>{% endif %}</td>
+          <td>{{ p.hostel|replace(' Hostel','') }} · {{ p.room }}</td><td>{{ p.mode }}</td><td class="r"><b>₹{{ money.format(p.amount) }}</b></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="text-center text-slate-400 py-4">No confirmed payments are dated in {{ r.label }}.</td></tr>
+      {% endfor %}
+      </tbody>
+      {% if detail.payments %}
+      <tfoot><tr><td colspan="5" class="r"><b>Total rent collected</b></td><td class="r"><b>₹{{ money.format(r.rent_total) }}</b></td></tr></tfoot>
+      {% endif %}
+    </table>
+    </div>
+    {% if detail.left_count %}
+    <div class="ex-warn"><b>{{ detail.left_count }} payment{{ 's' if detail.left_count != 1 else '' }} (₹{{ money.format(detail.left_total) }}) are from students who left.</b>
+      If your paper total does not include them, that explains part of any difference.</div>
+    {% endif %}
+    <div class="text-xs text-slate-500 mt-3 leading-relaxed"><b class="text-slate-700">If this list is higher than your paper total, look for:</b>
+      ① money paid for the <i>next</i> month’s rent but taken in this month · ② a payment typed with the wrong date · ③ the same payment entered twice (same student, same amount) · ④ a payment from a student who left.
+      Edit or delete a wrong line from the student’s <i>Payment details</i> page — this page updates by itself.</div>
+  </details>
+
+  <!-- MONTH-END NOTE -->
+  <div class="card p-4 mb-4 text-xs text-slate-600 leading-relaxed" style="border-left:4px solid #6366F1">
+    <b class="text-slate-800"><i class="fa-solid fa-calendar-check mr-1 text-primary"></i>Month-end: what changes when Delete All Data is (or is not) run</b>
+    <ul class="list-disc ml-5 mt-1 space-y-0.5">
+      <li><b>This Profit / Loss page does not depend on Delete All Data.</b> Every payment stays in the month it was paid, so {{ r.label }} gives the same answer whether or not you cleared the data on the last day.</li>
+      <li>The <b>Dashboard cards</b> (Total Paid, Balance Due, Due List) do depend on it: they show each student’s <i>current rent month</i>, and that moves on at midnight on the 1st.</li>
+      <li>So after the 1st, the Dashboard and this page can show different totals until Delete All Data is run. Use this page for the month’s <b>income</b> and the Dashboard for <b>who still owes</b>.</li>
+    </ul>
+  </div>
+
   <!-- How it is calculated -->
-  <div class="card p-4 text-xs text-slate-500 leading-relaxed">
+  <div class="card p-4 text-xs text-slate-500 leading-relaxed" id="howCalc">
     <b class="text-slate-700">How this is calculated</b>
     <ul class="list-disc ml-5 mt-1 space-y-0.5">
       <li><b>Hostel</b> = rent collected (confirmed payments dated in the month) + guest payments + hostel income you typed in − expenses marked <i>Hostel</i>.</li>
@@ -124,4 +193,109 @@
   </div>
 
 </div>
+
+<!-- ===== Explanation panes (shown in the pop-up when a figure is tapped) ===== -->
+<div hidden>
+  <div id="ex-overall" data-title="Overall {{ 'profit' if r.overall_net >= 0 else 'loss' }} — {{ r.label }}">
+    <div class="ex-sum">Hostel {{ amt(r.hostel_net) }} + Canteen {{ amt(r.canteen_net) }} = {{ amt(r.overall_net) }}</div>
+    <div class="ex-step"><span class="n">1</span><div><b>Hostel result</b> = everything the hostel earned − everything it spent = {{ amt(r.hostel_net) }}. (Tap “Hostel” to see it step by step.)</div></div>
+    <div class="ex-step"><span class="n">2</span><div><b>Canteen result</b> = canteen income − canteen spending = {{ amt(r.canteen_net) }}.</div></div>
+    <div class="ex-step"><span class="n">3</span><div><b>Overall</b> = Hostel + Canteen. <b>Home</b> money is kept apart so it never mixes with the business result.</div></div>
+  </div>
+  <div id="ex-home" data-title="After Home money">
+    <div class="ex-sum">{{ amt(r.overall_net) }} + ({{ amt(r.home_net) }}) = {{ amt(r.overall_after_home) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>Home income typed on the Expenditure page: <b>₹{{ money.format(r.home_income) }}</b></div></div>
+    <div class="ex-step"><span class="n">2</span><div>Home spending (expenses marked <i>Home</i>): <b>₹{{ money.format(r.home_expense) }}</b></div></div>
+    <div class="ex-step"><span class="n">3</span><div>Home net = ₹{{ money.format(r.home_income) }} − ₹{{ money.format(r.home_expense) }} = <b>{{ amt(r.home_net) }}</b>. Add it to the Overall result to see what is left after home money.</div></div>
+  </div>
+  <div id="ex-hostel" data-title="Hostel profit — {{ r.label }}">
+    <div class="ex-sum">Income ₹{{ money.format(r.hostel_income) }} − Expenses ₹{{ money.format(r.hostel_expense) }} = {{ amt(r.hostel_net) }}</div>
+    <div class="ex-step"><span class="n">1</span><div><b>Rent collected</b> from students (Old + New Hostel): ₹{{ money.format(r.rent_old) }} + ₹{{ money.format(r.rent_new) }} = <b>₹{{ money.format(r.rent_total) }}</b></div></div>
+    <div class="ex-step"><span class="n">2</span><div><b>Guest income</b>: ₹{{ money.format(r.guest_income) }}</div></div>
+    <div class="ex-step"><span class="n">3</span><div><b>Other hostel income</b> you typed on the Expenditure page: ₹{{ money.format(r.hostel_other_income) }}</div></div>
+    <div class="ex-step"><span class="n">4</span><div><b>Hostel income</b> = ₹{{ money.format(r.rent_total) }} + ₹{{ money.format(r.guest_income) }} + ₹{{ money.format(r.hostel_other_income) }} = <b>₹{{ money.format(r.hostel_income) }}</b></div></div>
+    <div class="ex-step"><span class="n">5</span><div><b>Hostel expenses</b> (entries marked <i>Hostel</i>): ₹{{ money.format(r.hostel_expense) }}</div></div>
+    <div class="ex-step"><span class="n">6</span><div><b>Hostel profit</b> = ₹{{ money.format(r.hostel_income) }} − ₹{{ money.format(r.hostel_expense) }} = <b>{{ amt(r.hostel_net) }}</b></div></div>
+  </div>
+  <div id="ex-rent" data-title="Rent collected — ₹{{ money.format(r.rent_total) }}">
+    <div class="ex-sum">Old ₹{{ money.format(r.rent_old) }} + New ₹{{ money.format(r.rent_new) }} = ₹{{ money.format(r.rent_total) }} · {{ r.payments_count }} payment{{ 's' if r.payments_count != 1 else '' }}</div>
+    <div class="ex-step"><span class="n">1</span><div>Every <b>confirmed</b> student payment is counted in the month of its <b>payment date</b> (if no date was typed, the day it was confirmed).</div></div>
+    <div class="ex-step"><span class="n">2</span><div>Payments waiting for confirmation are <b>not</b> counted. Payments of students who have <b>left</b> <b>are</b> counted (the money was received).</div></div>
+    <div class="ex-step"><span class="n">3</span><div>Cash ₹{{ money.format(r.rent_cash) }} + Online ₹{{ money.format(r.rent_online) }} = ₹{{ money.format(r.rent_total) }}.</div></div>
+    <div class="ex-step"><span class="n">4</span><div>Delete All Data keeps a backup copy of the payments, and this page reads those backups too — so clearing the data never reduces a past month’s income.</div></div>
+    {% if detail.left_count %}<div class="ex-warn">Includes <b>₹{{ money.format(detail.left_total) }}</b> from {{ detail.left_count }} payment{{ 's' if detail.left_count != 1 else '' }} by students who left.</div>{% endif %}
+    <div class="ex-ok">Want to match it with your paper? Close this and open <b>“Check against your paper register”</b> below — it lists every payment.</div>
+  </div>
+  <div id="ex-guest" data-title="Guest income — ₹{{ money.format(r.guest_income) }}">
+    <div class="ex-sum">{% if detail.guests %}{% for g in detail.guests %}{{ '₹' ~ money.format(g.amount) }}{{ ' + ' if not loop.last }}{% endfor %} = ₹{{ money.format(r.guest_income) }}{% else %}No guest payments in {{ r.label }}{% endif %}</div>
+    <div class="ex-step"><span class="n">1</span><div>Money guests have <b>paid</b> (not what they still owe), counted in the month they <b>checked in</b>.</div></div>
+    {% for g in detail.guests %}<div class="ex-step"><span class="n">•</span><div>{{ g.name }} — checked in {{ g.date[8:10] }}-{{ g.date[5:7] }} — <b>₹{{ money.format(g.amount) }}</b></div></div>{% endfor %}
+  </div>
+  <div id="ex-other" data-title="Other hostel income (typed in)">
+    <div class="ex-sum">₹{{ money.format(r.hostel_other_income) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>Income you typed on the <b>Expenditure</b> page under <i>Hostel</i> (for example a fine, a deposit or any extra money that is not student rent).</div></div>
+    {% for t in detail.typed if t.section == 'Hostel' %}<div class="ex-step"><span class="n">•</span><div>{{ t.date[8:10] }}-{{ t.date[5:7] }} — {{ t.note or 'Hostel income' }} — <b>₹{{ money.format(t.amount) }}</b></div></div>{% endfor %}
+  </div>
+  <div id="ex-hexp" data-title="Hostel expenses — ₹{{ money.format(r.hostel_expense) }}">
+    <div class="ex-sum">₹{{ money.format(r.hostel_expense) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>The total of every Expenditure entry in {{ r.label }} whose category is <b>Hostel</b> (quantity × price for each item).</div></div>
+    <div class="ex-step"><span class="n">2</span><div>Open the Expenditure page to see each item and the colourful chart of where the money went.</div></div>
+  </div>
+  <div id="ex-canteen" data-title="Canteen profit — {{ r.label }}">
+    <div class="ex-sum">Income ₹{{ money.format(r.canteen_income) }} − Expenses ₹{{ money.format(r.canteen_expense) }} = {{ amt(r.canteen_net) }}</div>
+    <div class="ex-step"><span class="n">1</span><div><b>Canteen income</b> is typed on the Expenditure page (money the canteen earned).</div></div>
+    <div class="ex-step"><span class="n">2</span><div><b>Canteen expenses</b> are the Expenditure entries marked <i>Canteen</i>.</div></div>
+    <div class="ex-step"><span class="n">3</span><div>Profit = income − expenses.</div></div>
+  </div>
+  <div id="ex-cin" data-title="Canteen income — ₹{{ money.format(r.canteen_income) }}">
+    <div class="ex-sum">₹{{ money.format(r.canteen_income) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>All canteen income entries dated in {{ r.label }}.</div></div>
+    {% for t in detail.typed if t.section == 'Canteen' %}<div class="ex-step"><span class="n">•</span><div>{{ t.date[8:10] }}-{{ t.date[5:7] }} — {{ t.note or 'Canteen income' }} — <b>₹{{ money.format(t.amount) }}</b></div></div>{% endfor %}
+  </div>
+  <div id="ex-cexp" data-title="Canteen expenses — ₹{{ money.format(r.canteen_expense) }}">
+    <div class="ex-sum">₹{{ money.format(r.canteen_expense) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>The total of every Expenditure entry in {{ r.label }} whose category is <b>Canteen</b>.</div></div>
+  </div>
+  <div id="ex-tin" data-title="Total income — ₹{{ money.format(r.total_income) }}">
+    <div class="ex-sum">Hostel ₹{{ money.format(r.hostel_income) }} + Canteen ₹{{ money.format(r.canteen_income) }} + Home ₹{{ money.format(r.home_income) }} = ₹{{ money.format(r.total_income) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>Hostel income = rent + guests + typed-in hostel income.</div></div>
+    <div class="ex-step"><span class="n">2</span><div>Canteen income and Home income are the entries typed on the Expenditure page.</div></div>
+  </div>
+  <div id="ex-texp" data-title="Total expenses — ₹{{ money.format(r.total_expense) }}">
+    <div class="ex-sum">Hostel ₹{{ money.format(r.hostel_expense) }} + Canteen ₹{{ money.format(r.canteen_expense) }} + Home ₹{{ money.format(r.home_expense) }} = ₹{{ money.format(r.total_expense) }}</div>
+    <div class="ex-step"><span class="n">1</span><div>Every Expenditure entry of {{ r.label }}, added up across Hostel, Canteen and Home.</div></div>
+  </div>
+</div>
+
+<div id="exModal" role="dialog" aria-modal="true" aria-labelledby="exTitle">
+  <div id="exBox">
+    <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.6rem">
+      <h3 id="exTitle" style="flex:1;font-weight:800;font-size:1.05rem;color:#F1F5FC"></h3>
+      <button type="button" id="exClose" aria-label="Close" style="width:2.2rem;height:2.2rem;border-radius:50%;background:rgba(148,170,210,.25);color:#fff;border:0;font-size:1rem">✕</button>
+    </div>
+    <div id="exBody"></div>
+  </div>
+</div>
+<script>
+(function () {
+  var modal = document.getElementById('exModal'), body = document.getElementById('exBody'), title = document.getElementById('exTitle');
+  function open(id) {
+    var src = document.getElementById('ex-' + id);
+    if (!src) return;
+    title.textContent = src.getAttribute('data-title') || '';
+    body.innerHTML = src.innerHTML;
+    modal.classList.add('on');
+  }
+  function close() { modal.classList.remove('on'); }
+  document.querySelectorAll('[data-ex]').forEach(function (el) {
+    el.addEventListener('click', function (e) {
+      if (e.target.closest('a')) return;
+      open(el.getAttribute('data-ex'));
+    });
+  });
+  document.getElementById('exClose').addEventListener('click', close);
+  modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+})();
+</script>
 {% endblock %}
