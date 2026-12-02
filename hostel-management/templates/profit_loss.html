@@ -27,6 +27,7 @@
   .ck-table td { padding:.35rem .4rem; border-bottom:1px solid rgba(148,170,210,.15); }
   .ck-table td.r, .ck-table th.r { text-align:right; }
   .ck-left { background:rgba(245,158,11,.18); }
+  .pill-late { background:#0EA5E9; color:#fff; font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; }
   .pill-left { background:#F59E0B; color:#fff; font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; }
 </style>
 <div class="max-w-3xl mx-auto animate-slide-up">
@@ -138,16 +139,16 @@
     <summary class="cursor-pointer font-bold text-slate-700"><i class="fa-solid fa-list-check mr-1 text-primary"></i>Check against your paper register — every payment counted in {{ r.label }}
       <span class="text-xs font-normal text-slate-400">(tap to open)</span></summary>
     <p class="text-xs text-slate-500 mt-2 leading-relaxed">This is the full list of payments behind <b>Rent collected ₹{{ money.format(r.rent_total) }}</b>.
-      Tick each line against your physical document. A payment is counted in the month of the <b>date it was paid</b> — whether or not Delete All Data was run.
-      Lines marked <span class="pill-left" style="margin:0">LEFT</span> belong to students who are no longer in the hostel; their money is still real income, so it is counted.</p>
+      Tick each line against your physical document. A payment is counted in the month the rent was <b>FOR</b> — so a {{ r.label }} rent paid in the next month is still here, marked
+      <span class="pill-late" style="margin:0">PAID LATE</span>. Lines marked <span class="pill-left" style="margin:0">LEFT</span> belong to students who are no longer in the hostel; their money is real income, so it is counted.</p>
     <div style="max-height:22rem;overflow:auto;margin-top:.5rem">
     <table class="ck-table">
-      <thead><tr><th>#</th><th>Date</th><th>Student</th><th>Hostel · Room</th><th>Mode</th><th class="r">Amount</th></tr></thead>
+      <thead><tr><th>#</th><th>Paid on</th><th>Student</th><th>Hostel · Room</th><th>Mode</th><th class="r">Amount</th></tr></thead>
       <tbody>
       {% for p in detail.payments %}
         <tr class="{{ 'ck-left' if p.left }}">
-          <td>{{ loop.index }}</td><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}</td>
-          <td>{{ p.name }}{% if p.left %}<span class="pill-left">LEFT</span>{% endif %}</td>
+          <td>{{ loop.index }}</td><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}{% if p.late or p.early %}-{{ p.date[2:4] }}{% endif %}</td>
+          <td>{{ p.name }}{% if p.left %}<span class="pill-left">LEFT</span>{% endif %}{% if p.late %}<span class="pill-late">PAID LATE</span>{% endif %}{% if p.early %}<span class="pill-late" style="background:#6366F1">EARLIER</span>{% endif %}{% if p.marked %}<span class="pill-late" style="background:#7C3AED">MARKED BY ADMIN</span>{% endif %}</td>
           <td>{{ p.hostel|replace(' Hostel','') }} · {{ p.room }}</td><td>{{ p.mode }}</td><td class="r"><b>₹{{ money.format(p.amount) }}</b></td>
         </tr>
       {% else %}
@@ -159,22 +160,46 @@
       {% endif %}
     </table>
     </div>
+    {% if detail.late_count %}
+    <div class="ex-ok"><b>₹{{ money.format(detail.late_total) }} ({{ detail.late_count }} payment{{ 's' if detail.late_count != 1 else '' }}) were paid after {{ r.label }} ended</b> for {{ r.label }} rent.
+      They are counted here and are <b>not</b> in the following month’s income.</div>
+    {% endif %}
     {% if detail.left_count %}
     <div class="ex-warn"><b>{{ detail.left_count }} payment{{ 's' if detail.left_count != 1 else '' }} (₹{{ money.format(detail.left_total) }}) are from students who left.</b>
       If your paper total does not include them, that explains part of any difference.</div>
     {% endif %}
-    <div class="text-xs text-slate-500 mt-3 leading-relaxed"><b class="text-slate-700">If this list is higher than your paper total, look for:</b>
-      ① money paid for the <i>next</i> month’s rent but taken in this month · ② a payment typed with the wrong date · ③ the same payment entered twice (same student, same amount) · ④ a payment from a student who left.
+    {% if detail.elsewhere %}
+    <details class="mt-3"><summary class="cursor-pointer text-xs font-bold text-slate-600">Money received in {{ r.label }} but for ANOTHER month — {{ detail.elsewhere|length }} line(s), ₹{{ money.format(detail.elsewhere_total) }} (not counted here)</summary>
+      <table class="ck-table mt-1"><thead><tr><th>Paid on</th><th>Student</th><th>Counted in</th><th class="r">Amount</th></tr></thead><tbody>
+      {% for p in detail.elsewhere %}<tr><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}</td><td>{{ p.name }}{% if p.left %}<span class="pill-left">LEFT</span>{% endif %}</td><td>{{ p.for_month }}</td><td class="r"><b>₹{{ money.format(p.amount) }}</b></td></tr>{% endfor %}
+      </tbody></table>
+      <p class="text-[11px] text-slate-400 mt-1">These paid an older, unpaid month first (oldest rent is always cleared first), so they belong to that month.</p>
+    </details>
+    {% endif %}
+    <div class="text-xs text-slate-500 mt-3 leading-relaxed"><b class="text-slate-700">If this list is different from your paper total, look for:</b>
+      ① money your paper counts in another month · ② a payment typed with the wrong date · ③ the same payment entered twice (same student, same amount) · ④ a payment from a student who left.
       Edit or delete a wrong line from the student’s <i>Payment details</i> page — this page updates by itself.</div>
+    <div class="text-xs text-slate-500 mt-2 leading-relaxed"><span class="pill-late" style="margin:0;background:#7C3AED">MARKED BY ADMIN</span> = the admin chose the month for that payment.
+      Admin can move a payment between months from <i>Payment details</i> or
+      <a href="{{ url_for('payments_review') }}" class="font-bold text-primary underline">Review payments</a>.</div>
   </details>
+
+  <a href="{{ url_for('month_report_page', month=key) }}" class="card p-3 mb-2 flex items-center justify-between gap-2 text-sm font-semibold text-slate-700 hover:text-primary">
+    <span><i class="fa-solid fa-file-lines mr-1.5 text-primary"></i>{{ r.label }} report &mdash; income, expenses and profit on one page (asks Narayana / Teja / Gopi)</span>
+    <i class="fa-solid fa-chevron-right text-slate-400"></i>
+  </a>
+  <a href="{{ url_for('payments_review') }}" class="card p-3 mb-4 flex items-center justify-between gap-2 text-sm font-semibold text-slate-700 hover:text-primary">
+    <span><i class="fa-solid fa-calendar-check mr-1.5 text-primary"></i>Review payments &mdash; check payments made around the month change are in the right month</span>
+    <i class="fa-solid fa-chevron-right text-slate-400"></i>
+  </a>
 
   <!-- MONTH-END NOTE -->
   <div class="card p-4 mb-4 text-xs text-slate-600 leading-relaxed" style="border-left:4px solid #6366F1">
     <b class="text-slate-800"><i class="fa-solid fa-calendar-check mr-1 text-primary"></i>Month-end: what changes when Delete All Data is (or is not) run</b>
     <ul class="list-disc ml-5 mt-1 space-y-0.5">
-      <li><b>This Profit / Loss page does not depend on Delete All Data.</b> Every payment stays in the month it was paid, so {{ r.label }} gives the same answer whether or not you cleared the data on the last day.</li>
-      <li>The <b>Dashboard cards</b> (Total Paid, Balance Due, Due List) do depend on it: they show each student’s <i>current rent month</i>, and that moves on at midnight on the 1st.</li>
-      <li>So after the 1st, the Dashboard and this page can show different totals until Delete All Data is run. Use this page for the month’s <b>income</b> and the Dashboard for <b>who still owes</b>.</li>
+      <li><b>Rent is counted in the month it was paid FOR.</b> A {{ r.label }} rent paid in the next month is added to {{ r.label }} here and is never counted in the next month’s Dashboard. So this figure can still grow while {{ r.label }}’s dues are being paid.</li>
+      <li><b>Oldest rent is cleared first.</b> If a student still owes last month, whatever he pays first goes to last month, then to this month.</li>
+      <li>This page does not depend on when Delete All Data is run. The <b>Dashboard</b> shows only the current month: use it for <b>who still owes</b>, and this page for each month’s <b>income</b>.</li>
     </ul>
   </div>
 
@@ -182,7 +207,7 @@
   <div class="card p-4 text-xs text-slate-500 leading-relaxed" id="howCalc">
     <b class="text-slate-700">How this is calculated</b>
     <ul class="list-disc ml-5 mt-1 space-y-0.5">
-      <li><b>Hostel</b> = rent collected (confirmed payments dated in the month) + guest payments + hostel income you typed in − expenses marked <i>Hostel</i>.</li>
+      <li><b>Hostel</b> = rent collected (confirmed payments counted in the month they were for) + guest payments + hostel income you typed in − expenses marked <i>Hostel</i>.</li>
       <li><b>Canteen</b> = canteen income − expenses marked <i>Canteen</i>.</li>
       <li><b>Overall</b> = Hostel + Canteen. <i>Home</i> income and expenses are shown separately under “After Home money”.</li>
       <li>Expenses are not tagged Old / New, so the Old / New split is shown for rent collected only.</li>
@@ -219,10 +244,11 @@
   </div>
   <div id="ex-rent" data-title="Rent collected — ₹{{ money.format(r.rent_total) }}">
     <div class="ex-sum">Old ₹{{ money.format(r.rent_old) }} + New ₹{{ money.format(r.rent_new) }} = ₹{{ money.format(r.rent_total) }} · {{ r.payments_count }} payment{{ 's' if r.payments_count != 1 else '' }}</div>
-    <div class="ex-step"><span class="n">1</span><div>Every <b>confirmed</b> student payment is counted in the month of its <b>payment date</b> (if no date was typed, the day it was confirmed).</div></div>
+    <div class="ex-step"><span class="n">1</span><div>Every <b>confirmed</b> student payment is counted in the month the rent was <b>for</b>. Oldest unpaid rent is cleared first, so a {{ r.label }} rent paid in the next month still counts in {{ r.label }}. (Old payments without this are counted in the month they were paid.)</div></div>
     <div class="ex-step"><span class="n">2</span><div>Payments waiting for confirmation are <b>not</b> counted. Payments of students who have <b>left</b> <b>are</b> counted (the money was received).</div></div>
     <div class="ex-step"><span class="n">3</span><div>Cash ₹{{ money.format(r.rent_cash) }} + Online ₹{{ money.format(r.rent_online) }} = ₹{{ money.format(r.rent_total) }}.</div></div>
     <div class="ex-step"><span class="n">4</span><div>Delete All Data keeps a backup copy of the payments, and this page reads those backups too — so clearing the data never reduces a past month’s income.</div></div>
+    {% if detail.late_count %}<div class="ex-ok">Includes <b>₹{{ money.format(detail.late_total) }}</b> paid after {{ r.label }} ended, for {{ r.label }} rent.</div>{% endif %}
     {% if detail.left_count %}<div class="ex-warn">Includes <b>₹{{ money.format(detail.left_total) }}</b> from {{ detail.left_count }} payment{{ 's' if detail.left_count != 1 else '' }} by students who left.</div>{% endif %}
     <div class="ex-ok">Want to match it with your paper? Close this and open <b>“Check against your paper register”</b> below — it lists every payment.</div>
   </div>

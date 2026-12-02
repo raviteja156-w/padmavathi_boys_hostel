@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Today's Payments — Hostel Management System{% endblock %}
 {% block content %}
+{% import '_month_choice.html' as mc %}
 
 <div class="max-w-3xl mx-auto animate-slide-up">
 
@@ -51,6 +52,15 @@
         <i class="fa-solid fa-tag text-[10px] mr-1"></i>{{ p.note }}
       </p>
       {% endif %}
+      {% if p.asked_label %}
+      <p class="text-xs font-bold text-violet-700 bg-violet-100 rounded px-2 py-1 mt-2 inline-block">
+        <i class="fa-solid fa-user-pen text-[10px] mr-1"></i>Student says: {{ p.asked_label }}
+      </p>
+      {% endif %}
+
+      <div class="mt-3">
+        {{ mc.count_in(p.opt, p.preselect, p.date_key, p.date_short, form_id='confirmForm' ~ p.id) }}
+      </div>
 
       <div class="flex gap-2 mt-3">
         {% if p.proof_filename %}
@@ -59,7 +69,7 @@
           <i class="fa-solid fa-image"></i> VIEW PROOF
         </button>
         {% endif %}
-        <form method="POST" action="{{ url_for('confirm_payment', payment_id=p.id) }}" class="flex-1">
+        <form method="POST" action="{{ url_for('confirm_payment', payment_id=p.id) }}" class="flex-1" id="confirmForm{{ p.id }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn-primary w-full text-sm py-2.5">
             <i class="fa-solid fa-check"></i> CONFIRM PAYMENT
@@ -93,7 +103,7 @@
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="text-sm font-semibold text-slate-800 truncate">{{ p.name }} <span class="text-slate-400 font-normal">— {{ p.hostel }}, {{ room_label(p.room_number) }}</span></p>
-          <p class="text-xs text-slate-400">₹{{ '{:,.0f}'.format(p.amount) }} &bull; {{ p.for_month }}</p>
+          <p class="text-xs text-slate-400">₹{{ '{:,.0f}'.format(p.amount) }} &bull; {{ p.for_month }}{% if p.fk_label %} &bull; <b class="text-violet-700">counted in {{ p.fk_label }} (marked by admin)</b>{% endif %}</p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-success/10 text-success">
@@ -128,5 +138,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% import '_month_choice.html' as mc %}
 <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{{ mc.script() }}
 {% endblock %}

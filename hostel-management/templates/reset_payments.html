@@ -15,6 +15,20 @@
     </div>
   </div>
 
+  <!-- Which month -->
+  <div class="card p-4 mb-3">
+    <p class="font-bold text-slate-800 mb-2"><i class="fa-solid fa-calendar-days mr-1 text-primary"></i> Which month are you closing?</p>
+    <div class="grid grid-cols-2 gap-2">
+      <a href="{{ url_for('reset_payments', month=p.prev_key) }}" class="text-center py-3 rounded-xl font-bold text-sm {{ 'bg-primary text-white' if p.close_month == p.prev_key else 'bg-white border border-slate-200 text-slate-600' }}">Last month<br><span class="text-xs font-semibold">{{ p.prev_label }}</span></a>
+      <a href="{{ url_for('reset_payments', month=p.this_key) }}" class="text-center py-3 rounded-xl font-bold text-sm {{ 'bg-primary text-white' if p.close_month == p.this_key else 'bg-white border border-slate-200 text-slate-600' }}">This month<br><span class="text-xs font-semibold">{{ p.this_label }}</span></a>
+    </div>
+    <p class="text-xs text-slate-500 mt-2 leading-relaxed">You are closing <b>{{ p.close_label }}</b>. Balances are worked out <b>as on {{ p.as_of|pretty_date }}</b>.
+      {% if p.close_month == p.prev_key %}This is the same as having run it on the last day of {{ p.prev_label }}: payments made <b>after</b> that day ({{ p.kept_after }} now) are <b>kept</b> and count for the new month — except money that pays an old balance, which still counts in {{ p.prev_label }}.{% endif %}
+      Students who owe {{ p.close_label }} keep that balance as an <b>old balance</b>; when they pay it, it is counted in {{ p.close_label }}, never in the next month.
+      Payments the admin <b>marked for a later month</b> (for example dated 28 {{ p.close_label[:3] }} but marked for the next month) are <b>kept</b>, whatever their date;
+      payments marked for {{ p.close_label }} or earlier are closed with it.</p>
+  </div>
+
   <!-- What will happen -->
   <div class="card p-5 border-l-4 border-danger">
     <p class="font-bold text-slate-800"><i class="fa-solid fa-list-check mr-1 text-danger"></i> What happens</p>
@@ -46,11 +60,12 @@
     <p class="mt-4 text-sm text-slate-500">There are no students to clear.</p>
     {% else %}
     <form method="POST" action="{{ url_for('reset_payments_confirm') }}" class="mt-5" autocomplete="off"
-          onsubmit="return confirm('Delete all payment data now? You can revert it from the list below.');">
+          onsubmit="return confirm('Close {{ p.close_label }} and delete its payment data? You can revert it from the list below.');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="close_month" value="{{ p.close_month }}">
       <label class="text-sm font-semibold text-slate-600">Type <b>DELETE</b> to confirm
         <input type="text" name="confirm_text" required class="form-input w-full mt-1" placeholder="DELETE" autocapitalize="characters"></label>
-      <button type="submit" class="w-full mt-3 py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700"><i class="fa-solid fa-eraser mr-1"></i> Delete all data</button>
+      <button type="submit" class="w-full mt-3 py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700"><i class="fa-solid fa-eraser mr-1"></i> Close {{ p.close_label }} and delete its data</button>
     </form>
     {% endif %}
   </div>

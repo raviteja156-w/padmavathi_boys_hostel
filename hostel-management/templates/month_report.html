@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% block title %}{{ label }} report — Hostel Management System{% endblock %}
+{% block content %}
+{% set money = '{:,.0f}' %}
+{% macro amt(v) %}{{ '' if v >= 0 else '−' }}₹{{ money.format(v|abs) }}{% endmacro %}
+<style>
+  .mr-table { width:100%; font-size:.82rem; border-collapse:collapse; }
+  .mr-table th { text-align:left; color:#64748B; font-weight:700; padding:.4rem .45rem; border-bottom:1px solid #E2E8F0; }
+  .mr-table td { padding:.4rem .45rem; border-bottom:1px solid #F1F5F9; }
+  .mr-table .r { text-align:right; }
+  .mr-table tfoot td { font-weight:800; border-top:2px solid #E2E8F0; border-bottom:none; }
+  .mr-pill { font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; color:#fff; }
+  .who-btn { display:flex; align-items:center; gap:.8rem; width:100%; padding:1rem 1.1rem; border-radius:1rem; border:2px solid #E2E8F0;
+             background:#fff; font-weight:800; font-size:1.05rem; color:#1E293B; transition:border-color .15s, background .15s; }
+  .who-btn:hover { border-color:#6366F1; background:#EEF2FF; }
+  .who-av { width:2.6rem; height:2.6rem; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:1.1rem; }
+  @media print { .no-print { display:none !important; } .card { box-shadow:none !important; border:1px solid #E2E8F0; } }
+</style>
+<div class="max-w-3xl mx-auto animate-slide-up">
+
+  <div class="flex items-center gap-3 mb-5">
+    <a href="{{ url_for('profit_loss', month=key) }}" class="no-print w-10 h-10 flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-primary transition shrink-0">
+      <i class="fa-solid fa-arrow-left"></i>
+    </a>
+    <div class="min-w-0">
+      <h1 class="text-2xl font-bold text-slate-800">{{ label }} report</h1>
+      <p class="text-slate-500 text-sm">Income, expenses and profit for the whole month.</p>
+    </div>
+  </div>
+
+  {% if not who %}
+  <!-- ASK WHO IS READING (every time the link is opened) -->
+  <div class="card p-5 mb-4">
+    <p class="text-lg font-extrabold text-slate-800 mb-1"><i class="fa-solid fa-user-check mr-1.5 text-primary"></i>Who is opening the report?</p>
+    <p class="text-sm text-slate-500 mb-4">Choose your name to see the {{ label }} report. Your name and the time are saved.</p>
+    <div class="space-y-2.5">
+      {% set colors = ['#4F46E5', '#059669', '#D97706'] %}
+      {% for name in viewers %}
+      <form method="POST" action="{{ url_for('month_report_page', month=key) }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="who" value="{{ name }}">
+        <button type="submit" class="who-btn"><span class="who-av" style="background:{{ colors[loop.index0 % 3] }}">{{ name[0] }}</span>{{ name }}<i class="fa-solid fa-chevron-right ml-auto text-slate-300"></i></button>
+      </form>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}
+
+  <!-- Month + who -->
+  <div class="no-print grid grid-cols-3 gap-2 mb-3">
+    <a href="{{ url_for('month_report_page', month=this_key) }}" class="text-center py-3 rounded-xl font-bold text-sm {{ 'bg-primary text-white' if key == this_key else 'bg-white border border-slate-200 text-slate-600' }}">This Month</a>
+    <a href="{{ url_for('month_report_page', month=last_key) }}" class="text-center py-3 rounded-xl font-bold text-sm {{ 'bg-primary text-white' if key == last_key else 'bg-white border border-slate-200 text-slate-600' }}">Last Month</a>
+    <form method="GET" action="{{ url_for('month_report_page') }}">
+      <input type="month" name="month" value="{{ key }}" onchange="this.form.submit()" class="form-input w-full h-full text-sm text-center" aria-label="Pick a month">
+    </form>
+  </div>
+  <div class="card p-3 mb-4 flex items-center justify-between gap-2 text-sm">
+    <span><i class="fa-solid fa-user-check mr-1.5 text-primary"></i>Opened by <b>{{ who }}</b></span>
+    <span class="no-print flex gap-2">
+      <a href="{{ url_for('month_report_page', month=key) }}" class="text-xs font-bold text-primary underline">Not {{ who }}?</a>
+      <button type="button" onclick="window.print()" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600"><i class="fa-solid fa-print mr-1"></i>Print</button>
+    </span>
+  </div>
+
+  <!-- Summary -->
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+    <div class="card p-3"><div class="text-[11px] text-slate-400">Total income</div><div class="font-extrabold text-slate-800">₹{{ money.format(r.total_income) }}</div></div>
+    <div class="card p-3"><div class="text-[11px] text-slate-400">Total expenses</div><div class="font-extrabold text-danger">₹{{ money.format(r.total_expense) }}</div></div>
+    <div class="card p-3"><div class="text-[11px] text-slate-400">Hostel + Canteen {{ 'profit' if r.overall_net >= 0 else 'loss' }}</div><div class="font-extrabold {{ 'text-success' if r.overall_net >= 0 else 'text-danger' }}">{{ amt(r.overall_net) }}</div></div>
+    <div class="card p-3"><div class="text-[11px] text-slate-400">After Home money</div><div class="font-extrabold {{ 'text-success' if r.overall_after_home >= 0 else 'text-danger' }}">{{ amt(r.overall_after_home) }}</div></div>
+  </div>
+  <p class="text-xs text-slate-500 mb-4">Total income − Total expenses = <b>{{ amt(r.total_income - r.total_expense) }}</b> (= After Home money). Home income and Home spending are included in the totals.</p>
+
+  <!-- Income -->
+  <div class="card p-4 mb-4">
+    <h2 class="font-bold text-slate-700 mb-2"><i class="fa-solid fa-arrow-trend-up mr-1.5 text-success"></i>Income</h2>
+    <table class="mr-table">
+      <tbody>
+        <tr><td>Rent &mdash; Old Hostel</td><td class="r">₹{{ money.format(r.rent_old) }}</td></tr>
+        <tr><td>Rent &mdash; New Hostel</td><td class="r">₹{{ money.format(r.rent_new) }}</td></tr>
+        <tr><td>Guest income</td><td class="r">₹{{ money.format(r.guest_income) }}</td></tr>
+        <tr><td>Other hostel income (entered)</td><td class="r">₹{{ money.format(r.hostel_other_income) }}</td></tr>
+        <tr><td>Canteen income</td><td class="r">₹{{ money.format(r.canteen_income) }}</td></tr>
+        <tr><td>Home income</td><td class="r">₹{{ money.format(r.home_income) }}</td></tr>
+      </tbody>
+      <tfoot><tr><td>Total income</td><td class="r">₹{{ money.format(r.total_income) }}</td></tr></tfoot>
+    </table>
+    <p class="text-[11px] text-slate-400 mt-2">Rent: {{ r.payments_count }} payment line(s), cash ₹{{ money.format(r.rent_cash) }} / online ₹{{ money.format(r.rent_online) }}. Rent counts in the month it was paid <b>for</b>.</p>
+  </div>
+
+  <!-- Expenses -->
+  <div class="card p-4 mb-4">
+    <h2 class="font-bold text-slate-700 mb-2"><i class="fa-solid fa-arrow-trend-down mr-1.5 text-danger"></i>Expenses</h2>
+    <table class="mr-table">
+      <tbody>
+        <tr><td>Hostel</td><td class="r">₹{{ money.format(r.hostel_expense) }}</td></tr>
+        <tr><td>Canteen</td><td class="r">₹{{ money.format(r.canteen_expense) }}</td></tr>
+        <tr><td>Home</td><td class="r">₹{{ money.format(r.home_expense) }}</td></tr>
+      </tbody>
+      <tfoot><tr><td>Total expenses</td><td class="r">₹{{ money.format(r.total_expense) }}</td></tr></tfoot>
+    </table>
+    {% if items %}
+    <details class="mt-3"><summary class="cursor-pointer text-xs font-bold text-slate-600">Every expense item ({{ items|length }})</summary>
+      <table class="mr-table mt-1">
+        <thead><tr><th>Date</th><th>Section</th><th>Item</th><th class="r">Qty × Price</th><th class="r">Total</th></tr></thead>
+        <tbody>
+        {% for it in items %}
+          <tr><td>{{ it.date[8:10] }}-{{ it.date[5:7] }}</td><td>{{ it.category }}</td><td>{{ it.item }}</td>
+              <td class="r">{{ '%g'|format(it.qty) }} × ₹{{ money.format(it.price) }}</td><td class="r"><b>₹{{ money.format(it.total) }}</b></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% else %}
+    <p class="text-xs text-slate-400 mt-2">No expenses entered for {{ label }}.</p>
+    {% endif %}
+  </div>
+
+  <!-- Profit by section -->
+  <div class="card p-4 mb-4">
+    <h2 class="font-bold text-slate-700 mb-2"><i class="fa-solid fa-scale-balanced mr-1.5 text-primary"></i>Profit / loss by section</h2>
+    <table class="mr-table">
+      <thead><tr><th>Section</th><th class="r">Income</th><th class="r">Expenses</th><th class="r">Net</th></tr></thead>
+      <tbody>
+        <tr><td>Hostel</td><td class="r">₹{{ money.format(r.hostel_income) }}</td><td class="r">₹{{ money.format(r.hostel_expense) }}</td><td class="r"><b>{{ amt(r.hostel_net) }}</b></td></tr>
+        <tr><td>Canteen</td><td class="r">₹{{ money.format(r.canteen_income) }}</td><td class="r">₹{{ money.format(r.canteen_expense) }}</td><td class="r"><b>{{ amt(r.canteen_net) }}</b></td></tr>
+        <tr><td>Home</td><td class="r">₹{{ money.format(r.home_income) }}</td><td class="r">₹{{ money.format(r.home_expense) }}</td><td class="r"><b>{{ amt(r.home_net) }}</b></td></tr>
+      </tbody>
+      <tfoot><tr><td>All</td><td class="r">₹{{ money.format(r.total_income) }}</td><td class="r">₹{{ money.format(r.total_expense) }}</td><td class="r">{{ amt(r.overall_after_home) }}</td></tr></tfoot>
+    </table>
+  </div>
+
+  <!-- Rent payments -->
+  <details class="card p-4 mb-4">
+    <summary class="cursor-pointer font-bold text-slate-700"><i class="fa-solid fa-list-check mr-1.5 text-primary"></i>Rent payments counted in {{ label }} ({{ detail.payments|length }})</summary>
+    <table class="mr-table mt-2">
+      <thead><tr><th>Paid on</th><th>Student</th><th>Hostel · Room</th><th>Mode</th><th class="r">Amount</th></tr></thead>
+      <tbody>
+      {% for p in detail.payments %}
+        <tr><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}</td>
+            <td>{{ p.name }}{% if p.left %}<span class="mr-pill" style="background:#F59E0B">LEFT</span>{% endif %}{% if p.late %}<span class="mr-pill" style="background:#0EA5E9">PAID LATE</span>{% endif %}{% if p.early %}<span class="mr-pill" style="background:#6366F1">EARLIER</span>{% endif %}{% if p.marked %}<span class="mr-pill" style="background:#7C3AED">MARKED BY ADMIN</span>{% endif %}</td>
+            <td>{{ p.hostel|replace(' Hostel','') }} · {{ p.room }}</td><td>{{ p.mode }}</td><td class="r"><b>₹{{ money.format(p.amount) }}</b></td></tr>
+      {% else %}
+        <tr><td colspan="5" class="text-center text-slate-400 py-3">No rent payments counted in {{ label }}.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+
+  {% if detail.typed or detail.guests %}
+  <details class="card p-4 mb-4">
+    <summary class="cursor-pointer font-bold text-slate-700"><i class="fa-solid fa-coins mr-1.5 text-primary"></i>Other income entries ({{ detail.typed|length + detail.guests|length }})</summary>
+    <table class="mr-table mt-2">
+      <thead><tr><th>Date</th><th>Section</th><th>Note</th><th class="r">Amount</th></tr></thead>
+      <tbody>
+      {% for t in detail.typed %}<tr><td>{{ t.date[8:10] }}-{{ t.date[5:7] }}</td><td>{{ t.section }}</td><td>{{ t.note }}</td><td class="r"><b>₹{{ money.format(t.amount) }}</b></td></tr>{% endfor %}
+      {% for g in detail.guests %}<tr><td>{{ g.date[8:10] }}-{{ g.date[5:7] }}</td><td>Guest</td><td>{{ g.name }}</td><td class="r"><b>₹{{ money.format(g.amount) }}</b></td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+  {% endif %}
+
+  {% if views %}
+  <div class="no-print text-xs text-slate-400 mb-6"><i class="fa-solid fa-eye mr-1"></i>{{ label }} report opened by:
+    {% for v in views %}<b class="text-slate-500">{{ v.viewer }}</b> ({{ v.viewed_at[8:10] }}-{{ v.viewed_at[5:7] }} {{ v.viewed_at[11:16] }}){{ ', ' if not loop.last }}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
