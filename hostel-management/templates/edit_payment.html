@@ -26,7 +26,7 @@
       <input type="number" name="amount" min="1" step="1" required value="{{ '%.0f'|format(ev.amount) }}" class="form-input w-full mt-1"></label>
 
     <label class="block text-sm font-semibold text-slate-600">Payment date
-      <input type="date" name="payment_date" required max="{{ today_iso }}" value="{{ ev.date.isoformat() }}" class="form-input w-full mt-1"></label>
+      <input type="date" name="payment_date" id="epDate" required max="{{ today_iso }}" value="{{ ev.date.isoformat() }}" class="form-input w-full mt-1"></label>
 
     <label class="block text-sm font-semibold text-slate-600">How paid
       <select name="payment_mode" id="epMode" class="form-input w-full mt-1">
@@ -39,6 +39,8 @@
     <label class="block text-sm font-semibold text-slate-600">Paid to
       <input type="text" name="paid_to" maxlength="80" value="{{ ev.paid_to or '' }}" class="form-input w-full mt-1"></label>
 
+    {% import '_month_choice.html' as mc %}
+    {{ mc.count_in(opt, ev.for_month_key or 'auto', date_input='epDate', keep_key=ev.for_month_key, keep_label=fk_label) }}
 
     <button type="submit" class="btn-primary w-full py-3"><i class="fa-solid fa-floppy-disk mr-1"></i> Save payment</button>
   </form>
@@ -59,4 +61,6 @@
     m.addEventListener('change', f); f();
   })();
 </script>
+{% import '_month_choice.html' as mc %}
+{{ mc.script() }}
 {% endblock %}

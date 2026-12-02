@@ -25,17 +25,19 @@
 
   {% if month_end_notice %}
   <section class="mb-4 sm:mb-5" style="border-radius:1.1rem;border:1px solid #FCD34D;background:#FFFBEB;padding:.9rem 1rem;color:#78350F">
-    <div class="font-extrabold" style="font-size:.95rem"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Month-end reminder — Delete All Data was not run for {{ month_end_notice.label }}</div>
+    <div class="font-extrabold" style="font-size:.95rem"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Month-end reminder — {{ month_end_notice.label }} has not been closed yet</div>
     <div style="font-size:.8rem;line-height:1.45;margin-top:.35rem">
-      The Dashboard shows each student’s <b>current rent month</b>, and it moved on at midnight on the 1st. So for now:
+      You can still close it now: open Delete All Data and choose <b>{{ month_end_notice.label }}</b>. It works as if it was run on the last day. Until then:
       <ul style="list-style:disc;margin:.3rem 0 .3rem 1.2rem">
         <li>Students whose rent day has already come this month (for example the 1st) are counted from the <b>new</b> month, so they can appear in the Due List with their full rent.</li>
-        <li>Other students still show {{ month_end_notice.label }}’s payments until their own rent day.</li>
+        <li>Money paid now for a {{ month_end_notice.label }} due is counted in <b>{{ month_end_notice.label }}</b>, not in this month.</li>
         {% if month_end_notice.left_count %}<li>Money from <b>{{ month_end_notice.left_count }} student{{ 's' if month_end_notice.left_count != 1 else '' }} who left</b> (₹{{ '{:,.0f}'.format(month_end_notice.left_paid) }}) stays inside Total Paid until Delete All Data is run.</li>{% endif %}
       </ul>
       <b>{{ month_end_notice.label }}’s income is safe</b> — the Profit / Loss page counts every payment by the date it was paid, so it does not change.
       <a href="{{ url_for('profit_loss', month='last') }}" style="font-weight:800;text-decoration:underline">See {{ month_end_notice.label }} Profit / Loss</a>
-      · <a href="{{ url_for('reset_payments') }}" style="font-weight:800;text-decoration:underline">Open Delete All Data (read the preview first)</a>
+      · <a href="{{ url_for('month_report_page', month='last') }}" style="font-weight:800;text-decoration:underline">{{ month_end_notice.label }} report</a>
+      · <a href="{{ url_for('payments_review') }}" style="font-weight:800;text-decoration:underline">Review payments (paid in one month, meant for another?)</a>
+      · <a href="{{ url_for('reset_payments', month='last') }}" style="font-weight:800;text-decoration:underline">Open Delete All Data (read the preview first)</a>
     </div>
   </section>
   {% endif %}

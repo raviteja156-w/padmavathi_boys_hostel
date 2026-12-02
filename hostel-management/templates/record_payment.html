@@ -83,6 +83,26 @@
       <span id="balanceDisplay" class="text-xl font-bold text-primary">₹0</span>
     </div>
 
+    {% if ro and due_choice %}
+    {% set dc_last, dc_this = due_choice.last, due_choice.this %}
+    <div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3.5" id="dueChoiceBox">
+      <p class="text-sm font-bold text-slate-700 mb-2"><i class="fa-solid fa-calendar-days mr-1.5 text-amber-600"></i>Which month is this payment for? <span class="text-danger">*</span></p>
+      <label class="flex items-start gap-2 text-sm text-slate-700 mb-1.5 cursor-pointer">
+        <input type="radio" name="due_month" value="{{ dc_last.month }}" data-max="{{ dc_last.due }}" class="mt-1"
+               {{ 'checked' if form.get('due_month') == dc_last.month }} required>
+        <span>Last month's due &ndash; <b>{{ dc_last.label }}</b> &ndash; ₹{{ '{:,.0f}'.format(dc_last.due) }}</span>
+      </label>
+      {% if dc_this %}
+      <label class="flex items-start gap-2 text-sm text-slate-700 cursor-pointer {{ 'opacity-50' if dc_this.due <= 0 }}">
+        <input type="radio" name="due_month" value="{{ dc_this.month }}" data-max="{{ dc_this.due }}" class="mt-1"
+               {{ 'checked' if form.get('due_month') == dc_this.month }} {{ 'disabled' if dc_this.due <= 0 }}>
+        <span>This month's due &ndash; <b>{{ dc_this.label }}</b> &ndash; ₹{{ '{:,.0f}'.format(dc_this.due) }}{% if dc_this.due <= 0 %} (already paid){% endif %}</span>
+      </label>
+      {% endif %}
+      <p class="text-xs text-slate-500 mt-2">Counts in the month you choose, not the month of the date. Pay one month at a time: to pay both, send two separate payments.</p>
+    </div>
+    {% endif %}
+
     <div>
       <label class="form-label"><i class="fa-solid fa-calendar-plus mr-1.5 text-primary"></i>Date of Join</label>
       {% set dj = form.get('date_of_join') if 'date_of_join' in form else today_iso() %}
@@ -187,6 +207,17 @@ document.addEventListener('DOMContentLoaded', function () {
     if (amountPaid.hasAttribute('data-official-paid')) {
       // Record-payment mode: the field is the payment being made now, on top of what is already confirmed.
       if (paid < 0) { paid = 0; amountPaid.value = 0; }
+      const picked = document.querySelector('input[name="due_month"]:checked');
+      if (document.getElementById('dueChoiceBox')) {
+        // A month must be chosen; the amount can be at most that month's due (checked again by the server).
+        const max = picked ? (parseFloat(picked.getAttribute('data-max')) || 0) : 0;
+        if (picked && paid > max) { paid = max; amountPaid.value = max; }
+        const left = picked ? max - paid : 0;
+        balanceDisplay.textContent = picked ? ('₹' + left.toLocaleString('en-IN') + ' left for this month') : 'Choose the month below';
+        balanceDisplay.classList.toggle('text-danger', left > 0);
+        balanceDisplay.classList.toggle('text-success', !!picked && left === 0);
+        return;
+      }
       if (official + paid > rent) { paid = Math.max(rent - official, 0); amountPaid.value = paid; }
       const due = rent - official - paid;
       balanceDisplay.textContent = '₹' + due.toLocaleString('en-IN');
@@ -205,6 +236,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   totalRent.addEventListener('input', updateBalance);
   amountPaid.addEventListener('input', updateBalance);
+  document.querySelectorAll('input[name="due_month"]').forEach(function (r) { r.addEventListener('change', updateBalance); });
   updateBalance();
 
   contact.addEventListener('input', function () {

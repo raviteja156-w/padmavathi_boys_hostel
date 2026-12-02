@@ -1,0 +1,114 @@
+{# "Count this payment in:" - the month a payment counts in, chosen by the admin.
+   opt = month_choices() from app.py; selected = 'YYYY-MM' or 'auto'; form_id = put the inputs in another <form>;
+   date_key / date_short = the payment date's month and day (for the "Paid on .., counted in .." warning);
+   date_input = id of a date field whose value is the payment date (record / edit forms). #}
+{% macro count_in(opt, selected='auto', date_key='', date_short='', form_id=None, date_input=None, keep_key=None, keep_label='') %}
+{% if opt %}
+{% set fa = ('form="' ~ form_id ~ '"')|safe if form_id else '' %}
+<div class="month-choice rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5" data-date-key="{{ date_key }}" data-date-short="{{ date_short }}"{% if date_input %} data-date-input="{{ date_input }}"{% endif %}>
+  <p class="text-xs font-bold text-slate-600 mb-1.5"><i class="fa-solid fa-calendar-days mr-1 text-primary"></i>Count this payment in:</p>
+  <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-slate-700">
+    {% if opt.last and opt.last != opt.cur %}
+    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+      <input type="radio" name="for_month" value="{{ opt.last }}" data-label="{{ opt.last_label }}" {{ fa }}
+             {% if not opt.has_last %}data-need-confirm="1"{% endif %} {{ 'checked' if selected == opt.last }}>
+      Last month &ndash; {{ opt.last_label }}
+    </label>
+    {% endif %}
+    {% if opt.cur %}
+    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+      <input type="radio" name="for_month" value="{{ opt.cur }}" data-label="{{ opt.cur_label }}" {{ fa }} {{ 'checked' if selected == opt.cur }}>
+      This month &ndash; {{ opt.cur_label }}
+    </label>
+    {% endif %}
+    {% if keep_key and keep_key != opt.cur and keep_key != opt.last %}
+    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+      <input type="radio" name="for_month" value="{{ keep_key }}" data-label="{{ keep_label }}" {{ fa }} {{ 'checked' if selected == keep_key }}>
+      Keep &ndash; {{ keep_label }}
+    </label>
+    {% endif %}
+    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+      <input type="radio" name="for_month" value="auto" {{ fa }} {{ 'checked' if selected not in (opt.cur, opt.last, keep_key) or selected == 'auto' }}>
+      Automatic (oldest due first)
+    </label>
+  </div>
+  <input type="hidden" name="confirm_last" value="" class="mc-confirm" {{ fa }}>
+  <p class="mc-warn hidden mt-1.5 text-xs font-semibold text-amber-700 bg-amber-50 rounded px-2 py-1"></p>
+  <p class="text-[11px] text-slate-400 mt-1">Counts in the month you choose, not the month of the date.</p>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# One-click buttons that move a CONFIRMED payment: "Mark as <this month>", "Mark as <last month>", "Back to automatic".
+   fk = the month it is marked for now ('' = automatic); back = 'review' to come back to the Review page. #}
+{% macro quick_buttons(pid, opt, fk, csrf, back='') %}
+{% if opt %}
+<div class="flex flex-wrap gap-1.5 mt-1.5">
+  {% for key, label in [(opt.cur, opt.cur_label), (opt.last, opt.last_label)] %}
+  {% if key and key != fk %}
+  <form method="POST" action="{{ url_for('set_payment_month', payment_id=pid) }}" class="m-0"
+        {% if key == opt.last and not opt.has_last %}onsubmit="if (!confirm('{{ label }} has no rent month for this student. Count this payment in {{ label }} anyway?')) return false; this.confirm_last.value = '1';"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="month" value="{{ key }}">
+    <input type="hidden" name="confirm_last" value="">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <button type="submit" class="text-[11px] font-bold px-2 py-1 rounded-lg border border-violet-200 text-violet-700 bg-white hover:bg-violet-50">Mark as {{ label }}</button>
+  </form>
+  {% endif %}
+  {% endfor %}
+  {% if fk %}
+  <form method="POST" action="{{ url_for('set_payment_month', payment_id=pid) }}" class="m-0">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="month" value="auto">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <button type="submit" class="text-[11px] font-bold px-2 py-1 rounded-lg border border-slate-200 text-slate-600 bg-white hover:bg-slate-50">Back to automatic</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro script() %}
+<script>
+(function () {
+  function monthKey(iso) { return (iso || '').slice(0, 7); }
+  function shortDate(iso) {
+    var d = new Date((iso || '') + 'T00:00:00');
+    return isNaN(d) ? '' : d.getDate() + ' ' + d.toLocaleString('en-IN', { month: 'short' });
+  }
+  function refresh(box) {
+    var di = box.getAttribute('data-date-input') ? document.getElementById(box.getAttribute('data-date-input')) : null;
+    var dk = di ? monthKey(di.value) : box.getAttribute('data-date-key');
+    var ds = di ? shortDate(di.value) : box.getAttribute('data-date-short');
+    var r = box.querySelector('input[name="for_month"]:checked');
+    var w = box.querySelector('.mc-warn');
+    if (r && r.value !== 'auto' && dk && r.value !== dk) {
+      w.textContent = 'Paid on ' + ds + ', counted in ' + (r.getAttribute('data-label') || r.value) + '.';
+      w.classList.remove('hidden');
+    } else {
+      w.classList.add('hidden');
+    }
+  }
+  document.querySelectorAll('.month-choice').forEach(function (box) {
+    box.querySelectorAll('input[name="for_month"]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        var c = box.querySelector('.mc-confirm');
+        c.value = '';
+        if (r.checked && r.getAttribute('data-need-confirm') === '1') {
+          if (confirm(r.getAttribute('data-label') + ' has no rent month for this student. Count this payment in ' + r.getAttribute('data-label') + ' anyway?')) {
+            c.value = '1';
+          } else {
+            var a = box.querySelector('input[name="for_month"][value="auto"]');
+            if (a) a.checked = true;
+          }
+        }
+        refresh(box);
+      });
+    });
+    var di = box.getAttribute('data-date-input') ? document.getElementById(box.getAttribute('data-date-input')) : null;
+    if (di) di.addEventListener('change', function () { refresh(box); });
+    refresh(box);
+  });
+})();
+</script>
+{% endmacro %}

@@ -256,8 +256,16 @@
     <input type="hidden" name="action" value="add_expenses">
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-      <label class="block text-sm font-semibold text-slate-600">Date for all items below
-        <input type="date" name="date" required max="{{ today_iso }}" value="{{ default_date }}" class="form-input w-full mt-1"></label>
+      <div>
+        <label class="block text-sm font-semibold text-slate-600">Add for month:
+          <select name="for_month" class="form-input w-full mt-1 fm-select" data-date="expDate">
+            {% for m in add_months %}<option value="{{ m.key }}" data-min="{{ m.min }}" data-max="{{ m.max }}" data-default="{{ m.default }}" {{ 'selected' if add_default == m.key }}>{{ m.label }}</option>{% endfor %}
+            {% if not add_default %}<option value="" selected>{{ label }} (the month you are viewing)</option>{% endif %}
+          </select></label>
+        <p class="text-[11px] text-slate-400 mt-1">Counts in the month you choose, not the month of the date. The date must be inside that month.</p>
+        <label class="block text-sm font-semibold text-slate-600 mt-2">Date for all items below
+          <input type="date" name="date" id="expDate" required max="{{ today_iso }}" value="{{ default_date }}" class="form-input w-full mt-1"></label>
+      </div>
       <div>
         <span class="text-sm font-semibold text-slate-600">Category for new rows</span>
         <div class="grid grid-cols-3 gap-1.5 mt-1" id="catChips">
@@ -303,8 +311,36 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="add_incomes">
 
-    <label class="block text-sm font-semibold text-slate-600 mb-3">Date for all income below
-      <input type="date" name="date" required max="{{ today_iso }}" value="{{ default_date }}" class="form-input w-full mt-1 sm:w-56"></label>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+      <div>
+        <label class="block text-sm font-semibold text-slate-600">Add for month:
+          <select name="for_month" class="form-input w-full mt-1 fm-select" data-date="incDate">
+            {% for m in add_months %}<option value="{{ m.key }}" data-min="{{ m.min }}" data-max="{{ m.max }}" data-default="{{ m.default }}" {{ 'selected' if add_default == m.key }}>{{ m.label }}</option>{% endfor %}
+            {% if not add_default %}<option value="" selected>{{ label }} (the month you are viewing)</option>{% endif %}
+          </select></label>
+        <p class="text-[11px] text-slate-400 mt-1">Counts in the month you choose, not the month of the date. The date must be inside that month.</p>
+      </div>
+      <label class="block text-sm font-semibold text-slate-600">Date for all income below
+        <input type="date" name="date" id="incDate" required max="{{ today_iso }}" value="{{ default_date }}" class="form-input w-full mt-1"></label>
+    </div>
+    <script>
+    // "Add for month": keep each date picker inside the chosen month (first day .. last day or today).
+    (function () {
+      document.querySelectorAll('.fm-select').forEach(function (sel) {
+        var di = document.getElementById(sel.getAttribute('data-date'));
+        var maxAll = di.getAttribute('max');
+        function apply(reset) {
+          var o = sel.options[sel.selectedIndex];
+          if (!o || !o.value) { di.removeAttribute('min'); di.setAttribute('max', maxAll); return; }
+          di.min = o.getAttribute('data-min');
+          di.max = o.getAttribute('data-max');
+          if (reset || !di.value || di.value < di.min || di.value > di.max) di.value = o.getAttribute('data-default');
+        }
+        sel.addEventListener('change', function () { apply(true); });
+        apply(false);
+      });
+    })();
+    </script>
 
     <p class="text-xs text-slate-500 mb-2"><i class="fa-solid fa-circle-info mr-1"></i>Student rent and guest payments are counted automatically as Hostel income — add only <b>other</b> income here (e.g. canteen sales, hall rent, home income).</p>
 
