@@ -138,14 +138,84 @@ os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 # DATABASE HELPERS
 # --------------------------------------------------------------------------
 
+def _copy_row(r):
+    if not isinstance(r, dict):
+        return r
+    try:
+        return type(r)(r)
+    except Exception:
+        return dict(r)
+
+
+class _CachedRows:
+    """Looks like a cursor that already ran its SELECT. Hands out copies, so a caller changing a row never changes
+    what the next caller gets."""
+
+    def __init__(self, rows):
+        self._rows = [_copy_row(r) for r in rows]
+        self._i = 0
+        self.rowcount = len(rows)
+
+    def fetchone(self):
+        if self._i >= len(self._rows):
+            return None
+        self._i += 1
+        return self._rows[self._i - 1]
+
+    def fetchall(self):
+        rest, self._i = self._rows[self._i:], len(self._rows)
+        return rest
+
+    def fetchmany(self, size=1):
+        part = self._rows[self._i:self._i + size]
+        self._i += len(part)
+        return part
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def close(self):
+        pass
+
+
 class DBWrapper:
     """Thin wrapper so the rest of the app can keep calling db.execute(...).fetchone()
     the same way it did with sqlite3, but backed by psycopg2 + Supabase Postgres."""
 
+    # SPEED: one page often asks the database the same question several times (the student list, the settings,
+    # the Delete-All backups...). Every question is a network trip to Supabase, so within ONE request an identical
+    # read is answered from memory. As soon as the request writes anything the memory is switched off for the rest
+    # of that request, so a page can never show data older than its own changes. Nothing is kept between requests.
+    _NO_CACHE = ('FOR UPDATE', 'NEXTVAL', 'SETVAL', 'CURRVAL', 'RANDOM(', 'NOW()', 'CLOCK_TIMESTAMP')
+
     def __init__(self, conn):
         self.conn = conn
+        self._reads = {}
+        self._cache_on = True
+
+    def forget(self):
+        """Call after writing through db.conn.cursor() directly: stops read caching for this request."""
+        self._reads.clear()
+        self._cache_on = False
 
     def execute(self, query, params=None):
+        head = query.lstrip()[:6].upper()
+        if head != 'SELECT':
+            self.forget()
+        elif self._cache_on and not any(w in query.upper() for w in self._NO_CACHE):
+            try:
+                key = (query, tuple(params or ()))
+                hash(key)
+            except TypeError:
+                key = None
+            if key is not None:
+                rows = self._reads.get(key)
+                if rows is None:
+                    cur = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+                    cur.execute(query, params or [])
+                    rows = cur.fetchall()
+                    self._reads[key] = rows
+                return _CachedRows(rows)
         cur = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute(query, params or [])
         return cur
@@ -248,7 +318,7 @@ def close_db(exception=None):
         put_conn(db.conn)
 
 
-SCHEMA_VERSION = '2026-12-02c'   # change this whenever init_db() below gets a new table / column
+SCHEMA_VERSION = '2026-12-03a'   # change this whenever init_db() below gets a new table / column
 
 
 def init_db():
@@ -563,6 +633,17 @@ def init_db():
         )
     ''')
 
+    # WHO DID WHAT: every change made in the admin area, with the person (Narayana / Teja / Gopi) who made it.
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS admin_activity (
+            id SERIAL PRIMARY KEY,
+            person TEXT NOT NULL,
+            action TEXT NOT NULL,
+            page TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    ''')
+
     # DELETE ALL DATA: one row per run. 'snapshot' keeps everything that was removed so it can be REVERTED;
     # PERMANENTLY DELETE empties it (status PURGED) so the data is really gone from the database.
     cur.execute('''
@@ -830,7 +911,7 @@ def reset_counts(db):
 
 def do_reset_all_payments(db):
     """Delete All Data (used by the assistant). Same as the Delete All Data page."""
-    s = do_delete_all_data(db, session.get('admin_username') or ADMIN_USERNAME)
+    s = do_delete_all_data(db, acting_admin())
     return {'students': s['full'] + s['carried'], 'full': s['full'], 'carry': s['carried'],
             'carry_total': s['carry_total'], 'records': s['payments']}
 
@@ -1002,8 +1083,11 @@ def row_to_student(row):
 
 
 def get_setting(db, key, default=''):
-    row = db.execute('SELECT value FROM app_settings WHERE key=%s', (key,)).fetchone()
-    return row['value'] if row else default
+    # SPEED: all settings come in ONE read (the table is tiny); repeat calls in the same request are free.
+    for row in db.execute('SELECT key, value FROM app_settings').fetchall():
+        if row['key'] == key:
+            return row['value']
+    return default
 
 
 def set_setting(db, key, value):
@@ -1632,6 +1716,7 @@ def persist_rent_tags(db, states):
     backups know which month every payment is for."""
     rows = [u for _st, s_ in states for u in s_.get('tag_updates', [])]
     if rows:
+        db.forget() if hasattr(db, 'forget') else None
         cur = db.conn.cursor()
         psycopg2.extras.execute_batch(cur, 'UPDATE payment_submissions SET rent_month=%s, rent_parts=%s WHERE id=%s',
                                       rows, page_size=200)
@@ -1758,6 +1843,7 @@ def sync_rent(db, student_ids=None, commit=True):
             rows.append([f[c] for c in cols] + [now_iso, st['id']])
     if rows:
         # One round trip for all changed students (SPEED).
+        db.forget() if hasattr(db, 'forget') else None
         cur = db.conn.cursor()
         psycopg2.extras.execute_batch(cur, 'UPDATE students SET ' + ', '.join(f'{c}=%s' for c in cols)
                                       + ', updated_at=%s WHERE id=%s', rows, page_size=200)
@@ -1769,7 +1855,9 @@ def get_due_and_upcoming(db):
     """(due_list, tomorrow_list) from the joined date only (see THE RULE above)."""
     today = today_ist()
     due_list, up_list = [], []
+    states_by_id = {}
     for st, s in all_rent_states(db):
+        states_by_id[st['id']] = s
         if s['status'] in ('due', 'old'):
             st.update(no_due_date=s['no_due_date'], old_only=(s['status'] == 'old'),
                       due_day=s['due_on'].day, due_on=s['due_on'].isoformat(), days_overdue=s['days_overdue'],
@@ -1780,9 +1868,39 @@ def get_due_and_upcoming(db):
             st.update(no_due_date=False, due_day=s['due_on'].day, due_on=s['due_on'].isoformat(),
                       days_until=(s['due_on'] - today).days, due_amount=s['due_amount'])
             up_list.append(st)
+    for st in due_list + up_list:
+        _due_breakdown(st, states_by_id.get(st['id']))
     due_list.sort(key=lambda x: (-x['days_overdue'], (x['name'] or '').lower()))
     up_list.sort(key=lambda x: (x['days_until'], (x['name'] or '').lower()))
     return due_list, up_list
+
+
+def _due_breakdown(st, s):
+    """Display only (who is on the Due List does not change): splits what the student must pay into
+    This month rent + Old balance = Total to collect. Old balance = what is still owed for earlier months
+    (rent ledger); the rest of the amount due is this month's rent."""
+    due = float(st.get('due_amount') or 0)
+    old = 0.0
+    this_rent = None
+    if s is not None:
+        for b in s.get('buckets') or []:
+            if b.get('virtual'):
+                continue
+            left = max(round(b['cap'] - b['paid'], 2), 0.0)
+            if b.get('current'):
+                this_rent = left
+            elif b['kind'] in ('carry', 'prior'):
+                old += left
+    if st.get('old_only'):
+        # Only an old balance is due now; this month's rent comes on the next due day.
+        old = due
+        monthly = max(float(st.get('total_rent') or 0) - float(st.get('old_balance') or 0), 0)
+        this_rent = this_rent if this_rent is not None else monthly
+        st.update(due_old=round(old, 2), due_this=round(this_rent, 2), due_total=round(old + this_rent, 2),
+                  due_this_later=True)
+        return
+    old = min(round(old, 2), due)
+    st.update(due_old=old, due_this=round(due - old, 2), due_total=round(due, 2), due_this_later=False)
 
 
 def get_due_students(db):
@@ -2220,7 +2338,7 @@ startup_rent_sync()
 def daily_rent_sync():
     """Once a day (first request after midnight IST) every student's Paid / Balance moves to their current
     rent month, so a new due day shows up everywhere without anyone touching the student."""
-    if request.endpoint in (None, 'static', 'uploaded_file'):
+    if request.endpoint in (None, 'static', 'uploaded_file', 'healthz'):
         return
     try:
         db = get_db()
@@ -2365,6 +2483,7 @@ def admin_login():
         if secrets.compare_digest(username, ADMIN_USERNAME) and secrets.compare_digest(password, ADMIN_PASSWORD):
             session['admin_logged_in'] = True
             session['admin_username'] = username
+            session.pop('person', None)          # ask "who are you?" again after every login
             session.permanent = True
             flash('Welcome back, admin!', 'success')
             next_url = (request.args.get('next') or '').strip()
@@ -2438,7 +2557,38 @@ def admin_dashboard():
         greeting=greeting,
         is_night=(now.hour >= 18 or now.hour < 6),
         today_label=now.strftime('%A, %d %B %Y'),
+        today_money=todays_money_entries(db),
     )
+
+
+def todays_money_entries(db):
+    """Reminder on the dashboard: has today's Hostel / Canteen spending and income been added yet?
+    One small query. Returns 4 rows: label, kind, amount entered today, how many entries."""
+    day = today_ist().isoformat()
+    got = {}
+    try:
+        for r in db.execute('''
+                SELECT 'exp' AS k, category AS c, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
+                  FROM expenses WHERE expense_date = %s GROUP BY category
+                UNION ALL
+                SELECT 'inc', 'Canteen', COUNT(*), COALESCE(SUM(amount), 0) FROM canteen_income WHERE income_date = %s
+                UNION ALL
+                SELECT 'inc', category, COUNT(*), COALESCE(SUM(amount), 0)
+                  FROM other_income WHERE income_date = %s GROUP BY category''', (day, day, day)).fetchall():
+            got[(r['k'], r['c'])] = (float(r['t'] or 0), int(r['n'] or 0))
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
+    rows = []
+    for label, k, c, icon in (('Hostel spending', 'exp', 'Hostel', 'fa-building'),
+                              ('Hostel income', 'inc', 'Hostel', 'fa-building'),
+                              ('Canteen spending', 'exp', 'Canteen', 'fa-utensils'),
+                              ('Canteen income', 'inc', 'Canteen', 'fa-utensils')):
+        t, n = got.get((k, c), (0.0, 0))
+        rows.append({'label': label, 'kind': k, 'amount': t, 'count': n, 'icon': icon})
+    return {'rows': rows, 'missing': sum(1 for r in rows if not r['count']), 'day': day}
 
 
 # --------------------------------------------------------------------------
@@ -2824,6 +2974,14 @@ def versioned_static():
     return {'url_for': dated_url_for}
 
 
+@app.route('/healthz')
+def healthz():
+    """Tiny "I am awake" page with no database work. Point a free uptime pinger (e.g. UptimeRobot or cron-job.org)
+    at https://<your-site>/healthz every 10 minutes so Render's free plan never puts the app to sleep - a sleeping
+    app takes 30-60 seconds to open the next page."""
+    return 'ok', 200, {'Content-Type': 'text/plain', 'Cache-Control': 'no-store'}
+
+
 @app.after_request
 def fast_static_cache(resp):
     if request.endpoint == 'static' and resp.status_code == 200:
@@ -2857,6 +3015,127 @@ def compress_response(resp):
     except Exception:
         app.logger.exception('compress_response failed')
     return resp
+
+
+# --------------------------------------------------------------------------
+# WHO IS USING THE APP (Narayana / Teja / Gopi) + "who did what" list
+# --------------------------------------------------------------------------
+
+ADMIN_PEOPLE = ('Narayana', 'Teja', 'Gopi')
+PERSON_IDLE_MINUTES = 30      # opening the app again after 30 minutes away asks again
+
+
+def acting_admin():
+    """The person using the admin area right now (chosen on the "Who are you?" screen)."""
+    return session.get('person') or session.get('admin_username') or ADMIN_USERNAME
+
+
+_NO_PERSON_ENDPOINTS = {'choose_person', 'admin_login', 'admin_logout', 'static', 'uploaded_file', 'healthz'}
+
+
+def _is_admin_page():
+    return request.path.startswith('/admin') or (request.endpoint in ('index', 'add_student')
+                                                 and request.args.get('record_payment') != '1')
+
+
+@app.before_request
+def ask_who_is_using():
+    """Every time the admin app is opened (after login, or after 30 minutes away) it first asks who is using it."""
+    if not session.get('admin_logged_in') or request.endpoint in _NO_PERSON_ENDPOINTS or request.endpoint is None:
+        return
+    if not _is_admin_page():
+        return
+    now = time.time()
+    last = session.get('person_seen') or 0
+    if session.get('person') in ADMIN_PEOPLE and now - last < PERSON_IDLE_MINUTES * 60:
+        if now - last > 60:
+            session['person_seen'] = now          # refresh the cookie at most once a minute
+        return
+    if request.method == 'GET' and not request.path.startswith('/admin/api'):
+        session.pop('person', None)
+        return redirect(url_for('choose_person', next=request.full_path.rstrip('?')))
+    if session.get('person') in ADMIN_PEOPLE:
+        session['person_seen'] = now              # a save after a long pause still counts for the same person
+
+
+@app.route('/admin/who', methods=['GET', 'POST'])
+def choose_person():
+    if not session.get('admin_logged_in'):
+        return redirect(url_for('admin_login'))
+    nxt = request.values.get('next') or ''
+    if not (nxt.startswith('/') and not nxt.startswith('//')) or nxt.startswith('/admin/who'):
+        nxt = url_for('admin_dashboard')
+    if request.method == 'POST':
+        who = request.form.get('person')
+        if not validate_csrf(request.form.get('csrf_token')) or who not in ADMIN_PEOPLE:
+            flash('Please tap your name.', 'error')
+            return redirect(url_for('choose_person', next=nxt))
+        session['person'] = who
+        session['person_seen'] = time.time()
+        return redirect(nxt)
+    return render_template('choose_person.html', people=ADMIN_PEOPLE, next_url=nxt)
+
+
+# Saves that are not real changes (calculators, viewing a report) are not written to the "who did what" list.
+_NOT_LOGGED = {'admin_login', 'choose_person', 'month_report_page', 'payments_lookup', 'payments_submit'}
+_ACTION_NAMES = {
+    'add_student': 'Added a student', 'index': 'Added a student', 'edit_student': 'Edited a student',
+    'delete_student': 'Deleted a student', 'confirm_payment': 'Confirmed a payment',
+    'admin_record_payment': 'Recorded a payment', 'settle_student': 'Marked a student as paid',
+    'save_due_note': 'Saved a Due List note', 'expenditure': 'Saved on the Expenditure page',
+    'change_room_sharing': 'Changed room sharing', 'reset_payments_confirm': 'Ran Delete All Data',
+}
+
+
+@app.after_request
+def log_admin_action(resp):
+    """After every successful save in the admin area: one line "who - what - when" in admin_activity."""
+    try:
+        if (request.method != 'POST' or not session.get('admin_logged_in') or resp.status_code >= 400
+                or request.endpoint in _NOT_LOGGED or request.endpoint is None
+                or request.path.startswith('/admin/api/bot/rent/calc') or not _is_admin_page()):
+            return resp
+        flashes = session.get('_flashes', [])
+        msgs = [m for c, m in flashes if c != 'error']
+        if flashes and not msgs:
+            return resp                               # only errors: nothing was saved
+        action = msgs[-1] if msgs else _ACTION_NAMES.get(request.endpoint,
+                                                          request.endpoint.replace('_', ' ').capitalize())
+        db = get_db()
+        db.execute('INSERT INTO admin_activity (person, action, page, created_at) VALUES (%s,%s,%s,%s)',
+                   (acting_admin(), str(action)[:400], request.path[:200], now_ist().isoformat()))
+        db.commit()
+    except Exception:
+        app.logger.exception('Could not save the activity line')
+        try:
+            get_db().conn.rollback()
+        except Exception:
+            pass
+    return resp
+
+
+@app.route('/admin/activity')
+@login_required
+def admin_activity():
+    """Who did what: the latest 300 changes, newest first (filter by person)."""
+    db = get_db()
+    who = request.args.get('person')
+    q, params = 'SELECT person, action, page, created_at FROM admin_activity', []
+    if who in ADMIN_PEOPLE:
+        q += ' WHERE person=%s'
+        params.append(who)
+    rows = [dict(r) for r in db.execute(q + ' ORDER BY id DESC LIMIT 300', params).fetchall()]
+    for r in rows:
+        try:
+            r['when'] = datetime.fromisoformat(r['created_at']).strftime('%d %b %Y, %I:%M %p')
+        except (TypeError, ValueError):
+            r['when'] = r['created_at']
+    return render_template('admin_activity.html', rows=rows, people=ADMIN_PEOPLE, person=who)
+
+
+@app.context_processor
+def inject_person():
+    return {'acting_person': session.get('person') if session.get('admin_logged_in') else None}
 
 
 @app.context_processor
@@ -2947,7 +3226,7 @@ def pause_bed_create():
 
     start = today_ist()
     end = start + timedelta(days=days)
-    admin_name = session.get('admin_username') or ADMIN_USERNAME
+    admin_name = acting_admin()
     created, skipped = [], []
     for sid in ids:
         st = students.get(sid)
@@ -3030,7 +3309,171 @@ def due_list():
         today=today.isoformat(),
         tomorrow=(today + timedelta(days=1)).isoformat(),
         cleared_on=get_setting(db, CLEARED_ON_KEY, ''),
+        last_changes=last_changes_by_student(db),
     )
+
+
+# --------------------------------------------------------------------------
+# QUICK EDIT POP-UP (Due List / Dashboard): name, phone, monthly rent, old balance - without leaving the page
+# --------------------------------------------------------------------------
+
+def student_amounts(db, student_id):
+    """What the pop-up shows: monthly rent, this month still to pay, old balance still to pay, total to collect.
+    Old balance = the balance Delete All Data moved into Total Rent (still unpaid part) + any earlier rent month
+    that is still unpaid. Only the Delete-All part can be typed over (the rest comes from unpaid months)."""
+    rows = all_rent_states(db, [student_id])
+    if not rows:
+        return None
+    st, s = rows[0]
+    cleared = get_cleared_on(db)
+    rent_total = float(st.get('total_rent') or 0)
+    carry = min(max(float(st.get('last_carry') or 0), 0.0), rent_total) if cleared else 0.0
+    monthly = round(rent_total - carry, 2)
+    this_left = carry_left = carry_paid = prior_left = 0.0
+    for b in s.get('buckets') or []:
+        if b.get('virtual'):
+            continue
+        left = max(round(b['cap'] - b['paid'], 2), 0.0)
+        if b.get('current'):
+            this_left = left
+        elif b['kind'] == 'carry':
+            carry_left += left
+            carry_paid += b['paid']
+        elif b['kind'] == 'prior':
+            prior_left += left
+    return {'id': st['id'], 'name': st['name'], 'contact': st.get('contact') or '', 'monthly': monthly,
+            'this_left': round(this_left, 2), 'carry_left': round(carry_left, 2), 'carry_paid': round(carry_paid, 2),
+            'prior_left': round(prior_left, 2), 'old_left': round(carry_left + prior_left, 2),
+            'total': round(this_left + carry_left + prior_left, 2), 'old_editable': bool(cleared),
+            'hostel': st['hostel'], 'room': room_label(st['room_number'])}
+
+
+def last_changes_by_student(db, limit=600):
+    """{student_id: (person, 'dd Mon, hh:mm AM')} - the latest saved change for each student (from "who did what")."""
+    out = {}
+    try:
+        rows = db.execute("SELECT person, page, created_at FROM admin_activity ORDER BY id DESC LIMIT %s",
+                          (limit,)).fetchall()
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
+        return out
+    for r in rows:
+        m = re.match(r'^/admin/(?:students|due-list)/(\d+)/', r['page'] or '')
+        if m and int(m.group(1)) not in out:
+            try:
+                when = datetime.fromisoformat(r['created_at']).strftime('%d %b, %I:%M %p')
+            except (TypeError, ValueError):
+                when = ''
+            out[int(m.group(1))] = (r['person'], when)
+    return out
+
+
+@app.route('/admin/students/<int:student_id>/quick')
+@login_required
+def student_quick_info(student_id):
+    db = get_db()
+    a = student_amounts(db, student_id)
+    if not a:
+        return jsonify({'error': 'Student not found.'}), 404
+    a['person'] = acting_admin()
+    last = last_changes_by_student(db).get(student_id)
+    a['last_change'] = f'{last[0]} • {last[1]}' if last else ''
+    return jsonify(a)
+
+
+@app.route('/admin/students/<int:student_id>/quick-edit', methods=['POST'])
+@login_required
+def student_quick_edit(student_id):
+    """Saves the pop-up: name, phone, monthly rent and old balance (still to collect). Total Rent is worked out the
+    same way Delete All Data stores it: monthly rent + old balance (old balance includes what was already paid
+    towards it, so a payment never gets counted twice)."""
+    back = request.form.get('back') or ''
+    back = back if back.startswith('/') and not back.startswith('//') else url_for('due_list')
+    if not validate_csrf(request.form.get('csrf_token')):
+        flash('Security check failed. Please try again.', 'error')
+        return redirect(back)
+    db = get_db()
+    a = student_amounts(db, student_id)
+    if not a:
+        abort(404)
+    errors = []
+    name = (request.form.get('name') or '').strip()
+    if len(name) < 2:
+        errors.append('Please enter the student name.')
+    ok, contact = validate_mobile(request.form.get('contact'))
+    if not ok:
+        errors.append('Please enter a valid 10-digit mobile number.')
+    monthly = _num(request.form.get('monthly_rent'))
+    if monthly is None or monthly < 0:
+        errors.append('Monthly rent must be 0 or more.')
+    old_raw = request.form.get('old_balance')
+    old = _num(old_raw) if a['old_editable'] else a['old_left']
+    if old is None or old < 0:
+        errors.append('Old balance must be 0 or more.')
+    elif a['old_editable'] and old < a['prior_left'] - 0.005:
+        errors.append(f"Old balance cannot be less than ₹{a['prior_left']:,.0f} (rent of earlier months not paid yet).")
+    if errors:
+        for e in errors:
+            flash(e, 'error')
+        return redirect(back)
+    sets, params = ['name=%s', 'contact=%s'], [name, contact]
+    if a['old_editable']:
+        new_carry = round((old - a['prior_left']) + a['carry_paid'], 2)     # unpaid part typed + part already paid
+        sets += ['total_rent=%s', 'old_balance=%s', 'last_carry=%s']
+        params += [round(monthly + new_carry, 2), new_carry, new_carry]
+    else:
+        sets += ['total_rent=%s']
+        params += [round(monthly, 2)]
+    sets.append('updated_at=%s')
+    params += [datetime.utcnow().isoformat(), student_id]
+    db.execute('UPDATE students SET ' + ', '.join(sets) + ' WHERE id=%s', params)
+    db.commit()
+    sync_rent(db, [student_id])
+    b = student_amounts(db, student_id)
+    flash(f"Saved by {acting_admin()}: {name} — monthly rent ₹{monthly:,.0f}, old balance ₹{b['old_left']:,.0f}, "
+          f"total to collect ₹{b['total']:,.0f}.", 'success')
+    return redirect(back)
+
+
+@app.route('/admin/rooms/sharing', methods=['POST'])
+@login_required
+def change_room_sharing():
+    """Changes a room's sharing (for example 6 sharing -> 5 sharing). Sharing is kept on every student of the
+    room, so all of them are updated together. It cannot go below the number of students living there now."""
+    hostel = request.form.get('hostel', '')
+    back = redirect(url_for('admin_dashboard') + '#studentList')
+    if not validate_csrf(request.form.get('csrf_token')):
+        flash('Security check failed. Please try again.', 'error')
+        return back
+    try:
+        room = int(request.form.get('room_number', ''))
+        sharing = int(request.form.get('sharing', ''))
+    except ValueError:
+        flash('Please choose the sharing.', 'error')
+        return back
+    if hostel not in HOSTELS or room not in rooms_for_hostel(hostel) or sharing not in SHARINGS:
+        flash('Please choose a valid room and sharing.', 'error')
+        return back
+    db = get_db()
+    count, old = room_occupancy(db, hostel, room)
+    label = f"{hostel} {room_label(room)}"
+    if not count:
+        flash(f'{label} is empty. Its sharing is set when you add the first student.', 'error')
+        return back
+    if sharing < count:
+        flash(f'{label} has {count} students, so it cannot be {sharing} sharing. Move or delete a student first.', 'error')
+        return back
+    if sharing == old:
+        flash(f'{label} is already {sharing} sharing.', 'success')
+        return back
+    db.execute('UPDATE students SET sharing=%s, updated_at=%s WHERE hostel=%s AND room_number=%s',
+               (sharing, datetime.utcnow().isoformat(), hostel, room))
+    db.commit()
+    flash(f'{label} changed from {old} sharing to {sharing} sharing.', 'success')
+    return back
 
 
 @app.route('/admin/due-list/<int:student_id>/settle', methods=['POST'])
@@ -3406,7 +3849,7 @@ def confirm_payment(payment_id):
         return redirect(url_for('admin_payments'))
 
     now = datetime.utcnow().isoformat()
-    admin_name = session.get('admin_username') or ADMIN_USERNAME
+    admin_name = acting_admin()
 
     # "Count this payment in": a month the admin picked (NULL = automatic, oldest due first).
     ok, for_key, err = check_month_choice(db, payment['student_id'], request.form.get('for_month'),
@@ -3454,7 +3897,7 @@ def set_payment_month(payment_id):
         flash(err, 'error')
         return back(p['student_id'])
     db.execute('UPDATE payment_submissions SET for_month_key=%s, for_month_by=%s, for_month_at=%s WHERE id=%s',
-               (key, session.get('admin_username') or ADMIN_USERNAME, now_ist().isoformat(), payment_id))
+               (key, acting_admin(), now_ist().isoformat(), payment_id))
     db.commit()
     if p['student_id']:
         sync_rent(db, [p['student_id']])
@@ -3820,7 +4263,7 @@ def reset_payments_confirm():
         return redirect(url_for('reset_payments'))
     db = get_db()
     try:
-        s = do_delete_all_data(db, session.get('admin_username') or ADMIN_USERNAME, request.form.get('close_month'))
+        s = do_delete_all_data(db, acting_admin(), request.form.get('close_month'))
     except Exception:
         app.logger.exception('Delete All Data failed')
         db.conn.rollback()
@@ -4002,7 +4445,7 @@ def edit_student(student_id):
         sync_rent(db, [student_id])   # a new rent or joined date can change the current rent month
 
         flash(f'✔ Saved. {name} was updated successfully.', 'success')
-        return redirect(url_for('edit_student', student_id=student_id))   # stay on this page
+        return redirect(url_for('edit_student', student_id=student_id, **({'from': 'due'} if request.args.get('from') == 'due' else {})))   # stay on this page
 
     return render_template('edit_student.html', student=student)
 
@@ -4341,7 +4784,7 @@ def admin_record_payment(student_id):
             flash(e_, 'error')
         return back
     now = datetime.utcnow().isoformat()
-    admin_name = session.get('admin_username') or ADMIN_USERNAME
+    admin_name = acting_admin()
     db.execute('''
         INSERT INTO payment_submissions
         (student_id, hostel, room_number, name, contact, amount, for_month, proof_filename, note, status, submitted_at,
@@ -4943,7 +5386,7 @@ def edit_payment(kind, ref_id):
                    (v['amount'], v['date'].isoformat(), v['mode'], v['cash'], v['paid_to'], ref_id))
         if for_key != ev['for_month_key']:
             db.execute('UPDATE payment_submissions SET for_month_key=%s, for_month_by=%s, for_month_at=%s WHERE id=%s',
-                       (for_key, session.get('admin_username') or ADMIN_USERNAME, now_ist().isoformat(), ref_id))
+                       (for_key, acting_admin(), now_ist().isoformat(), ref_id))
         db.commit()
         if ev['student_id']:
             sync_rent(db, [ev['student_id']])

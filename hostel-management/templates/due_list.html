@@ -44,11 +44,14 @@
     {% endif %}
   </div>
 
-  <div class="grid grid-cols-2 gap-1.5 mt-3 text-center">
-    <div class="mini-stat"><span class="block text-[10px] text-slate-400">Total rent</span>₹{{ '{:,.0f}'.format(s.total_rent) }}</div>
-    <div class="mini-stat {{ 'text-danger' if kind in ('over', 'nodate') else ('text-amber-600' if kind == 'today' else 'text-blue-600') }}"><span class="block text-[10px] text-slate-400">{{ 'Will be due' if kind == 'tom' else ('Old balance due' if s.old_only else 'Due now') }}</span>₹{{ '{:,.0f}'.format(s.due_amount) }}</div>
+  <div class="grid grid-cols-3 gap-1.5 mt-3 text-center">
+    <div class="mini-stat"><span class="block text-[10px] text-slate-400">This month rent</span>₹{{ '{:,.0f}'.format(s.due_this) }}{% if s.due_this_later and s.next_due %}<span class="block text-[10px] text-slate-400">due {{ s.next_due|pretty_date }}</span>{% endif %}</div>
+    <div class="mini-stat {{ 'text-violet-700' if s.due_old > 0 }}"><span class="block text-[10px] text-slate-400">Old balance</span>₹{{ '{:,.0f}'.format(s.due_old) }}</div>
+    <div class="mini-stat {{ 'text-danger' if kind in ('over', 'nodate') else ('text-amber-600' if kind == 'today' else 'text-blue-600') }}"><span class="block text-[10px] text-slate-400">Total to collect</span><b>₹{{ '{:,.0f}'.format(s.due_total) }}</b></div>
   </div>
 
+  {% set lc = last_changes.get(s.id) if last_changes else None %}
+  {% if lc %}<p class="text-[11px] text-primary mt-2"><i class="fa-solid fa-user-pen mr-1"></i>Last change by <b>{{ lc[0] }}</b> &bull; {{ lc[1] }}</p>{% endif %}
   <p class="text-xs text-slate-400 mt-2">
     {% if s.date_of_join %}Joined {{ s.date_of_join|pretty_date }}{% endif %}
     {% if s.contact %}{% if s.date_of_join %} &bull; {% endif %}<i class="fa-solid fa-phone text-[10px] mr-0.5"></i>{{ s.contact }}{% endif %}
@@ -63,14 +66,8 @@
   {% endif %}
 
   <div class="flex flex-wrap justify-end gap-2 mt-3">
-    {% if kind != 'tom' %}
-    <form method="POST" action="{{ url_for('settle_student', student_id=s.id) }}"
-          onsubmit="return confirm('{{ s.name|e }} has fully paid this month? He leaves the Due List until his next due day.');">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn-outline text-xs px-4 py-2 flex items-center gap-1.5"><i class="fa-solid fa-circle-check text-green-600"></i> Already paid</button>
-    </form>
-    {% endif %}
-    <a href="{{ url_for('student_payment_details', student_id=s.id) }}" class="btn-primary text-xs px-4 py-2 flex items-center gap-1.5"><i class="fa-solid fa-indian-rupee-sign"></i> Mark Paid / Payments</a>
+    <button type="button" data-quick-edit="{{ s.id }}" class="btn-outline text-xs px-4 py-2 flex items-center gap-1.5"><i class="fa-solid fa-pen"></i> Edit</button>
+    <a href="{{ url_for('student_payment_details', student_id=s.id) }}" class="btn-primary text-xs px-4 py-2 flex items-center gap-1.5"><i class="fa-solid fa-indian-rupee-sign"></i> Record payment</a>
   </div>
 </div>
 {% endmacro %}
@@ -130,4 +127,5 @@
   <div class="space-y-3">{% for u in upcoming %}{{ student_card(u, 'tom') }}{% endfor %}</div>
 
 </div>
+{% include '_quick_edit.html' %}
 {% endblock %}

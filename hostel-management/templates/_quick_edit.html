@@ -1,0 +1,88 @@
+{# Quick edit pop-up: open with a button that has data-quick-edit="<student id>". Saves without leaving the page. #}
+<div id="quickEditModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="qeTitle">
+  <div class="modal-box animate-pop" style="max-width:26rem">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <h3 id="qeTitle" class="text-lg font-bold text-slate-800">Edit student</h3>
+        <p id="qeRoom" class="text-xs text-slate-500"></p>
+      </div>
+      <button type="button" onclick="closeModal('quickEditModal')" class="w-9 h-9 rounded-full bg-slate-100 text-slate-500 shrink-0" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <p id="qeLoading" class="text-sm text-slate-500 py-6 text-center"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Loading...</p>
+    <form id="qeForm" method="POST" class="hidden mt-3 space-y-3" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-xs font-semibold text-slate-600">Name<input name="name" id="qeName" class="form-input w-full mt-1" required></label>
+        <label class="text-xs font-semibold text-slate-600">Phone<input name="contact" id="qeContact" type="tel" inputmode="numeric" class="form-input w-full mt-1" required></label>
+      </div>
+      <label class="block text-xs font-semibold text-slate-600">Monthly rent (₹)
+        <input name="monthly_rent" id="qeMonthly" type="number" min="0" step="1" inputmode="numeric" class="form-input w-full mt-1" required></label>
+      <p class="text-xs text-slate-500 -mt-2">Still to pay for this month: <b id="qeThis"></b></p>
+      <label class="block text-xs font-semibold text-slate-600">Old balance to collect (₹)
+        <input name="old_balance" id="qeOld" type="number" min="0" step="1" inputmode="numeric" class="form-input w-full mt-1"></label>
+      <p id="qeOldNote" class="text-xs text-slate-500 -mt-2 hidden"></p>
+      <label class="block text-xs font-semibold text-slate-600">Total to collect (₹)
+        <input id="qeTotal" type="number" min="0" step="1" inputmode="numeric" class="form-input w-full mt-1 font-bold"></label>
+      <p class="text-xs text-slate-500 -mt-2">Total = this month still to pay + old balance. Change the total and the old balance changes with it.</p>
+      <p class="text-xs rounded-lg bg-primary/10 text-primary px-3 py-2"><i class="fa-solid fa-user-check mr-1"></i>Saved with your name: <b id="qePerson"></b><span id="qeLast" class="block text-slate-500 font-normal"></span></p>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeModal('quickEditModal')" class="btn-outline flex-1 py-2.5">Close</button>
+        <button type="submit" class="btn-primary flex-1 py-2.5"><i class="fa-solid fa-floppy-disk mr-1"></i>Save</button>
+      </div>
+      <a id="qeMore" href="#" class="block text-center text-xs font-semibold text-primary">More details (room, sharing, joined date)</a>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  var M = document.getElementById('quickEditModal'); if (!M) return;
+  var $ = function (id) { return document.getElementById(id); };
+  var cur = null;
+  function money(v) { return '₹' + Math.round(v).toLocaleString('en-IN'); }
+  // This month still to pay moves with the monthly rent (new rent - what is already paid this month).
+  function thisLeft() {
+    var m = parseFloat($('qeMonthly').value); if (isNaN(m)) m = cur.monthly;
+    return Math.max(cur.this_left + (m - cur.monthly), 0);
+  }
+  function fromOld() {
+    if (!cur) return; var o = parseFloat($('qeOld').value) || 0, t = thisLeft();
+    $('qeThis').textContent = money(t); $('qeTotal').value = Math.round(t + o);
+  }
+  function fromTotal() {
+    if (!cur || !cur.old_editable) return;
+    var t = parseFloat($('qeTotal').value) || 0; $('qeOld').value = Math.max(Math.round(t - thisLeft()), 0);
+  }
+  $('qeMonthly').addEventListener('input', fromOld);
+  $('qeOld').addEventListener('input', fromOld);
+  $('qeTotal').addEventListener('input', fromTotal);
+  M.addEventListener('click', function (e) { if (e.target === M) closeModal('quickEditModal'); });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-quick-edit]'); if (!b) return;
+    e.preventDefault();
+    var id = b.getAttribute('data-quick-edit');
+    $('qeForm').classList.add('hidden'); $('qeLoading').classList.remove('hidden'); $('qeLoading').textContent = 'Loading...';
+    openModal('quickEditModal');
+    fetch('/admin/students/' + id + '/quick', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (a) {
+        cur = a;
+        $('qeTitle').textContent = 'Edit ' + a.name; $('qeRoom').textContent = a.hostel + ' • ' + a.room;
+        $('qeName').value = a.name; $('qeContact').value = a.contact; $('qeMonthly').value = Math.round(a.monthly);
+        $('qeThis').textContent = money(a.this_left);
+        $('qeOld').value = Math.round(a.old_left); $('qeOld').readOnly = !a.old_editable; $('qeTotal').readOnly = !a.old_editable;
+        var note = '';
+        if (!a.old_editable) note = 'Old balance comes from earlier months not paid yet. Record a payment to reduce it.';
+        else if (a.prior_left > 0) note = 'Includes ' + money(a.prior_left) + ' rent of earlier months not paid yet (cannot go below that).';
+        $('qeOldNote').textContent = note; $('qeOldNote').classList.toggle('hidden', !note);
+        fromOld();
+        $('qePerson').textContent = a.person; $('qeLast').textContent = a.last_change ? 'Last change: ' + a.last_change : '';
+        $('qeForm').action = '/admin/students/' + id + '/quick-edit';
+        $('qeMore').href = '/admin/students/' + id + '/edit' + (location.pathname.indexOf('/admin/due-list') === 0 ? '?from=due' : '');
+        $('qeLoading').classList.add('hidden'); $('qeForm').classList.remove('hidden');
+        $('qeMonthly').focus();
+      })
+      .catch(function () { $('qeLoading').textContent = 'Could not load. Please try again.'; });
+  });
+})();
+</script>

@@ -123,3 +123,11 @@ body.tour-open main { padding-bottom: 22rem !important; }
   body.tour-open main { padding-bottom: 70vh !important; }
 }
 @media (prefers-reduced-motion: reduce) { .tc-body, .tc-eyes, .tour-char.talking .tc-arm, .tour-char.talking .tc-mouth, .tour-char.talking .tc-body { animation: none; } }
+
+/* Dashboard rooms open on tap (keeps the page short on phones) */
+.room-block.room-collapsed .room-body { display: none; }
+.room-toggle { cursor: pointer; border: 0; font: inherit; }
+.room-chev { transition: transform .15s ease; font-size: .8em; }
+.room-block:not(.room-collapsed) .room-chev { transform: rotate(90deg); }
+.room-owe { margin-left: .4rem; font-size: .7rem; font-weight: 700; padding: .1rem .45rem; border-radius: 999px;
+  background: #FEE2E2; color: #B91C1C; }

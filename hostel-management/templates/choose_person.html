@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Who is using the app? — Hostel Management System{% endblock %}
+{% block content %}
+<style>
+  .who-btn { display:flex; align-items:center; gap:.9rem; width:100%; padding:1.1rem 1.2rem; border-radius:1rem; border:2px solid #E2E8F0;
+             background:#fff; font-weight:800; font-size:1.2rem; color:#1E293B; transition:border-color .15s, background .15s; }
+  .who-btn:hover, .who-btn:focus { border-color:#6366F1; background:#EEF2FF; }
+  .who-av { width:3rem; height:3rem; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:1.3rem; }
+</style>
+<div class="max-w-md mx-auto animate-slide-up">
+  <div class="card p-6">
+    <h1 class="text-2xl font-bold text-slate-800 text-center">Who is using the app?</h1>
+    <p class="text-slate-500 text-sm text-center mt-1">Tap your name. Everything you change is saved with your name.</p>
+    {% set colors = ['#6366F1', '#0EA5E9', '#16A34A'] %}
+    <form method="POST" action="{{ url_for('choose_person') }}" class="mt-5 space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      {% for name in people %}
+      <button type="submit" name="person" value="{{ name }}" class="who-btn">
+        <span class="who-av" style="background:{{ colors[loop.index0 % 3] }}">{{ name[0] }}</span>{{ name }}
+        <i class="fa-solid fa-chevron-right ml-auto text-slate-300"></i>
+      </button>
+      {% endfor %}
+    </form>
+  </div>
+</div>
+{% endblock %}

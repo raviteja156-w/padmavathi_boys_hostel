@@ -80,3 +80,25 @@ Run `python tests/test_payment_month.py` from the `hostel-management` folder. It
 ## Notes
 - An automatic overpayment made after a month ended, by a student who had already paid that month in full, is counted in that month until Delete All runs. After Delete All it counts in the new month. This is existing behaviour and is unchanged.
 - If a student owes more than one earlier month, "Last month's due" shows their total. The choice is saved as the latest of those months.
+
+## Speed and simpler screens (3 Dec 2026) - no change to any rent / payment / Delete All rule
+- **Fewer database trips:** inside one page load the same read is answered from memory; any write switches that off, nothing is kept between requests. All settings come in one read. Dashboard 18 -> 11 queries, Due List 9 -> 4, Payment details 12 -> 6.
+- **Profit page always current:** its 20-second memory is removed, so a just-confirmed payment shows at once.
+- **`/healthz`:** returns "ok" with no database work. Point a free pinger (UptimeRobot / cron-job.org) at it every 10 minutes so Render's free plan does not sleep (a sleeping app takes 30-60 s to open).
+- **Dashboard:** rooms are closed by default with "N owe" and occupancy; tap to open, search opens matching rooms, "Open all rooms" button. Phone page ~4,800 px instead of ~10,800 px.
+- **Menu:** same links as before, grouped into Daily work / Money / Students & rooms / Tools & settings / Careful.
+- **Load test:** `python tests/load_test.py` (offline, never touches Supabase).
+
+## Owner-friendly changes (3 Dec 2026)
+- **Who is using the app:** opening the admin app asks **Narayana / Teja / Gopi**. It asks after every login and after 30 minutes away. The sidebar shows "You are: Teja · Change".
+- **Who did what:** every saved change is written to the new `admin_activity` table with that name and the time. The new page **Who did what** (`/admin/activity`) lists it and can be filtered by person. Payments confirmed or marked are saved with the person's name instead of "admin". The Month Report uses the chosen name instead of asking again. `SCHEMA_VERSION` is now `2026-12-03a`.
+- **Due List:** each student shows **This month rent + Old balance = Total to collect**, and has an **Edit student** button (it comes back to the Due List). The **Already paid** button is removed. Who is on the list and the amounts due are unchanged.
+- **Change room sharing:** open a room on the Dashboard, then use **Room sharing → Save** (e.g. 6 → 5). Every student in the room is updated together. It cannot go below the number of students living there, and it doesn't change anyone's rent.
+- **Today's money reminder:** a Dashboard card shows Hostel spending, Hostel income, Canteen spending and Canteen income for today, each as "₹… added" or "Not added yet", with an **Add now** button.
+- **Faster live site:** the `Procfile` now runs gunicorn with 8 threads (`--worker-class gthread --threads 8`). Before, the server handled one request at a time, so pages, CSS and JS waited behind each other.
+- **Edit pop-up (Due List and Dashboard):** pressing **Edit** opens a small pop-up instead of the full page. It has Name, Phone, **Monthly rent**, **Old balance to collect** and **Total to collect**:
+  - Total = this month still to pay + old balance. Typing a new total changes the old balance to match.
+  - Saving writes Total Rent the same way Delete All does (monthly rent + old balance, counting what was already paid towards it), so a payment is never counted twice.
+  - The old balance can only be typed after a Delete All has run. Money still owed for earlier unpaid months can only go down by recording a payment.
+  - The pop-up shows "Saved with your name: Gopi". Each Due List card shows "Last change by Gopi • time". "More details" opens the full edit page.
+
