@@ -183,6 +183,8 @@ def login(client, student_id=None):
         s['admin_logged_in'] = True
         s['admin_username'] = 'admin'
         s['_csrf_token'] = 'tok'
+        s['person'] = 'Teja'
+        s['person_seen'] = __import__('time').time()
         if student_id:
             s['payment_student_id'] = student_id
 
@@ -291,8 +293,8 @@ def main_scenario():
     client.post(f'/admin/payments/{b_pend}/confirm', data={'csrf_token': 'tok', 'for_month': '2026-11'})
     fl = flashes(client)
     p = pay(db, b_pend)
-    check('confirmed with for_month_key=2026-11, by admin', p['status'] == 'CONFIRMED' and p['for_month_key'] == '2026-11'
-          and p['for_month_by'] == 'admin' and p['for_month_at'], (p['status'], p['for_month_key'], fl))
+    check('confirmed with for_month_key=2026-11, by the person using the app (Teja)', p['status'] == 'CONFIRMED' and p['for_month_key'] == '2026-11'
+          and p['for_month_by'] == 'Teja' and p['for_month_at'], (p['status'], p['for_month_key'], fl))
     check('rent_parts = all 2000 in November', json.loads(p['rent_parts']) == [['2026-11', 2000.0, 'prior']], p['rent_parts'])
     nov1, dec1 = profit_month(mod, db, '2026-11')['rent_total'], profit_month(mod, db, '2026-12')['rent_total']
     check('Profit: November +2000, December unchanged', nov1 == nov0 + 2000 and dec1 == dec0, (nov0, nov1, dec0, dec1))
@@ -389,7 +391,7 @@ def main_scenario():
                   for r in db.execute('SELECT * FROM payment_submissions').fetchall()}
     check('Revert restores every payment incl. for_month_key', ok_ and after_rows == before_rows,
           (msg, set(before_rows.items()) ^ set(after_rows.items())))
-    check('Revert keeps for_month_by', pay(db, b_pend)['for_month_by'] == 'admin')
+    check('Revert keeps for_month_by', pay(db, b_pend)['for_month_by'] == 'Teja')
     after_states = {st['id']: (s_['paid'], s_['balance']) for st, s_ in mod.all_rent_states(db)}
     check('Revert: every student Paid / Balance as before', after_states == before_states, (before_states, after_states))
 
@@ -429,9 +431,16 @@ def main_scenario():
 
     # ---------------------------------------------------------------- (h)
     section('h) month report page asks Narayana / Teja / Gopi')
-    page = client.get('/admin/month-report').get_data(as_text=True)
+    with client.session_transaction() as s_:
+        s_.pop('person', None)                      # (no person chosen: the report's own question is shown)
+    with mod.app.test_request_context('/admin/month-report'):
+        from flask import session as _fs
+        _fs['admin_logged_in'] = True
+        page = mod.app.view_functions['month_report_page']()
+        page = page if isinstance(page, str) else page.get_data(as_text=True)
     check('opening the link asks who is reading (default = last month)', 'Who is opening the report?' in page
           and all(n in page for n in ('Narayana', 'Teja', 'Gopi')) and 'November 2026 report' in page and 'Total income' not in page)
+    login(client)
     n_v = db.execute('SELECT COUNT(*) AS n FROM month_report_views').fetchone()['n']
     r = client.post('/admin/month-report?month=2026-11', data={'csrf_token': 'tok', 'who': 'Teja'})
     loc = r.headers.get('Location', '')
@@ -446,8 +455,10 @@ def main_scenario():
     client.post('/admin/month-report?month=2026-11', data={'csrf_token': 'tok', 'who': 'Someone'})
     check('any other name is refused and not saved', db.execute('SELECT COUNT(*) AS n FROM month_report_views').fetchone()['n'] == n_v + 1
           and any('Narayana, Teja or Gopi' in m for m in flashes(client)))
-    page = client.get('/admin/month-report?month=2026-11').get_data(as_text=True)
-    check('opening the link again asks again', 'Who is opening the report?' in page and 'Teja' in page)
+    r_ = client.get('/admin/month-report?month=2026-11')
+    check('opening the link again uses the person who is using the app (Teja) and saves the view',
+          r_.status_code == 302 and 'who=Teja' in r_.headers['Location']
+          and db.execute('SELECT COUNT(*) AS n FROM month_report_views').fetchone()['n'] == n_v + 2)
 
     # ---------------------------------------------------------------- page smoke tests
     section('pages render (200)')
@@ -460,7 +471,8 @@ def main_scenario():
     page = client.get('/admin/profit-loss?month=2026-11').get_data(as_text=True)
     check('Profit page has the note and the Review link', 'Admin can move a payment between months' in page and '/admin/payments/review' in page)
     page = client.get('/admin/delete-all-data').get_data(as_text=True)
-    check('Delete All page mentions payments marked for a later month are kept', 'marked for a later month' in page)
+    check('Delete All page mentions payments marked for a later month are kept',
+          'marked for a later month' in re.sub(r'<[^>]+>', '', page))
     page = client.get('/admin/expenditure?month=2026-11').get_data(as_text=True)
     check('Expenditure: "Add for month" defaults to the viewed month (November)', re.search(r'value="2026-11"[^>]*selected', page) is not None)
 
@@ -535,8 +547,207 @@ def auto_scenario():
         compare('closed-this-month, ' + d.isoformat())
 
 
+
+# ================================================================ SPEED + SYNC (load-test follow-up)
+def sync_scenario():
+    section('Speed + sync: read cache, no stale Profit page, /healthz')
+    STATE['today'] = date(2026, 12, 3)
+    mod = load_app('app_sync')
+    db = new_db(mod)
+    ram = add_student(db, 'Ram Charan', '2026-11-01', rent=6000)
+    client = mod.app.test_client()
+    login(client)
+
+    # read cache: same read twice = one database trip; any write switches it off for the request
+    calls = []
+    orig = Cur.execute
+
+    def counting(self, sql, params=None):
+        calls.append(sql)
+        return orig(self, sql, params)
+    Cur.execute = counting
+    try:
+        w = mod.DBWrapper(STATE['conn'])
+        a = w.execute('SELECT * FROM students ORDER BY id').fetchall()
+        b = w.execute('SELECT * FROM students ORDER BY id').fetchall()
+        check('Read cache: identical read in one request hits the database once', len(calls) == 1 and len(a) == len(b))
+        a[0]['name'] = 'CHANGED'
+        check('Read cache: changing a returned row does not change the next answer',
+              w.execute('SELECT * FROM students ORDER BY id').fetchall()[0]['name'] != 'CHANGED')
+        w.execute('UPDATE students SET note=%s WHERE id=%s', ('x', ram))
+        n0 = len(calls)
+        w.execute('SELECT * FROM students ORDER BY id').fetchall()
+        w.execute('SELECT * FROM students ORDER BY id').fetchall()
+        check('Read cache: after a write every read goes to the database (never stale)', len(calls) - n0 == 2)
+        check('get_setting reads all settings in one go', mod.get_setting(w, 'nope', 'd') == 'd')
+    finally:
+        Cur.execute = orig
+
+    # Profit page shows a just-confirmed payment immediately (the old 20-second cache could hide it)
+    client.get('/admin/profit-loss?month=2026-12')
+    gopi = add_student(db, 'Gopi Sync', '2026-12-01', rent=5555)
+    pend = add_pay(db, gopi, 5555, '2026-12-03', status='PENDING')
+    client.post('/admin/payments/%d/confirm' % pend, data={'csrf_token': 'tok', 'for_month': 'auto'})
+    page = client.get('/admin/profit-loss?month=2026-12').get_data(as_text=True)
+    check('Profit page shows a payment confirmed a moment ago (pages stay in sync)',
+          pay(db, pend)['status'] == 'CONFIRMED' and 'Gopi Sync' in page, pay(db, pend)['status'])
+    r = client.get('/healthz')
+    check('/healthz answers "ok" without logging in', r.status_code == 200 and r.get_data(as_text=True) == 'ok')
+
+
+# ================================================================ OWNER-FRIENDLY ADDITIONS
+def owner_scenario():
+    section('Owner features: who is using the app, Due List totals, room sharing, today reminder')
+    import time as _t
+    STATE['today'] = date(2026, 12, 3)
+    mod = load_app('app_owner')
+    db = new_db(mod)
+    a1 = add_student(db, 'Arun', '2026-11-01', rent=6000, room=2)
+    add_student(db, 'Bala', '2026-11-03', rent=6000, room=2)
+    add_pay(db, a1, 2000, '2026-11-02')
+    mod.sync_rent(db)
+    c = mod.app.test_client()
+    with c.session_transaction() as s:
+        s['admin_logged_in'] = True
+        s['admin_username'] = 'admin'
+        s['_csrf_token'] = 'tok'
+    r = c.get('/admin')
+    check('Opening the admin app first asks who is using it', r.status_code == 302 and '/admin/who' in r.headers['Location'])
+    page = c.get('/admin/who').get_data(as_text=True)
+    check('The question shows Narayana, Teja and Gopi', all(n in page for n in ('Narayana', 'Teja', 'Gopi')))
+    r = c.post('/admin/who', data={'csrf_token': 'tok', 'person': 'Gopi', 'next': '/admin/due-list'})
+    check('Choosing a name opens the page that was asked for', r.status_code == 302 and r.headers['Location'].endswith('/admin/due-list'))
+    check('After choosing, pages open normally', c.get('/admin').status_code == 200)
+    r = c.post('/admin/who', data={'csrf_token': 'tok', 'person': 'Somebody'})
+    check('Only Narayana / Teja / Gopi can be chosen', r.status_code == 302 and '/admin/who' in r.headers['Location'])
+    with c.session_transaction() as s:
+        s['person_seen'] = _t.time() - 31 * 60
+    r = c.get('/admin/due-list')
+    check('After 30 minutes away the app asks again', r.status_code == 302 and '/admin/who' in r.headers['Location'])
+    c.post('/admin/who', data={'csrf_token': 'tok', 'person': 'Gopi', 'next': '/admin'})
+
+    # Due List: this month rent + old balance = total to collect; Edit button; no "Already paid"
+    page = c.get('/admin/due-list').get_data(as_text=True)
+    check('Due List shows This month rent, Old balance and Total to collect',
+          'This month rent' in page and 'Old balance' in page and 'Total to collect' in page)
+    check('Due List has an Edit student button (back to the Due List)', 'from=due' in page and 'Edit student' in page)
+    check('Due List has no "Already paid" button any more', 'Already paid' not in page)
+    due, _up = mod.get_due_and_upcoming(db)
+    ok = all(abs(s_['due_total'] - (s_['due_this'] + s_['due_old'])) < 0.01 for s_ in due)
+    ok2 = all(abs(s_['due_total'] - s_['due_amount']) < 0.01 for s_ in due if not s_.get('old_only'))
+    check('Total to collect = this month rent + old balance (and equals the amount due)', ok and ok2 and due,
+          [(s_['name'], s_['due_this'], s_['due_old'], s_['due_total'], s_['due_amount']) for s_ in due])
+    arun = [s_ for s_ in due if s_['name'] == 'Arun']
+    check('Arun is still on the Due List with the same amount due as before',
+          arun and arun[0]['due_total'] == arun[0]['due_amount'], arun and arun[0]['due_total'])
+
+    q = c.get('/admin/students/%d/quick' % a1).get_json()
+    check('Pop-up: before any Delete All the old balance cannot be typed (it comes from unpaid months)',
+          q and q['old_editable'] is False, q)
+    c.post('/admin/students/%d/quick-edit' % a1, data={'csrf_token': 'tok', 'name': 'Arun', 'contact': '9876543210',
+                                                     'monthly_rent': '6000', 'old_balance': '777'})
+    check('...and a typed old balance is ignored there', student(db, a1)['last_carry'] == 0 and student(db, a1)['total_rent'] == 6000)
+
+    # Room sharing
+    r = c.post('/admin/rooms/sharing', data={'csrf_token': 'tok', 'hostel': 'Old Hostel', 'room_number': '2', 'sharing': '5'})
+    n = db.execute("SELECT COUNT(*) AS n FROM students WHERE hostel='Old Hostel' AND room_number=2 AND sharing=5").fetchone()['n']
+    check('Room sharing 4 -> 5 changes every student in the room', r.status_code == 302 and n == 2)
+    c.post('/admin/rooms/sharing', data={'csrf_token': 'tok', 'hostel': 'Old Hostel', 'room_number': '2', 'sharing': '1'})
+    n = db.execute("SELECT COUNT(*) AS n FROM students WHERE hostel='Old Hostel' AND room_number=2 AND sharing=5").fetchone()['n']
+    check('Room sharing cannot go below the students living there (2 students, 1 sharing refused)', n == 2)
+    page = c.get('/admin').get_data(as_text=True)
+    check('Dashboard rooms have a Room sharing box', 'Room sharing' in page and '/admin/rooms/sharing' in page)
+
+    # Who did what
+    rows = [dict(x) for x in db.execute('SELECT person, action FROM admin_activity ORDER BY id').fetchall()]
+    check('The sharing change is saved with the name Gopi',
+          any(x['person'] == 'Gopi' and '4 sharing to 5 sharing' in x['action'] for x in rows), rows)
+    check('A refused change (error) is not written as done', not any('cannot be 1 sharing' in x['action'] for x in rows))
+    page = c.get('/admin/activity').get_data(as_text=True)
+    check('"Who did what" page lists the change with the name', 'Gopi' in page and 'sharing' in page)
+    r = c.post('/admin/students/%d/record-payment' % a1, data={'csrf_token': 'tok', 'amount': '1000', 'payment_date': '2026-12-03',
+                                                            'payment_mode': 'Cash', 'cash_amount': '1000', 'for_month': 'auto'})
+    pr = db.execute('SELECT confirmed_by FROM payment_submissions WHERE student_id=%s ORDER BY id DESC', (a1,)).fetchone()
+    check('A payment recorded by Gopi is saved as confirmed by Gopi', pr and pr['confirmed_by'] == 'Gopi', pr and dict(pr))
+
+    # Today's money reminder
+    page = c.get('/admin').get_data(as_text=True)
+    check('Dashboard reminds to add today\'s money (4 not added yet)', '4 not added yet' in page)
+    db.execute("INSERT INTO expenses (category, item, qty, price, total, expense_date, created_at) VALUES ('Hostel','Milk',1,250,250,'2026-12-03','x')")
+    db.execute("INSERT INTO canteen_income (amount, income_date, note, created_at) VALUES (900,'2026-12-03','','x')")
+    db.commit()
+    page = c.get('/admin').get_data(as_text=True)
+    check('Reminder shows what was added today (Hostel spending 250, Canteen income 900)',
+          '2 not added yet' in page and '₹250 added' in page and '₹900 added' in page)
+
+    # Month report uses the chosen person instead of asking again
+    r = c.get('/admin/month-report?month=2026-11')
+    check('Month report opens for the chosen person without asking again',
+          r.status_code == 302 and 'who=Gopi' in r.headers['Location'])
+
+
+# ================================================================ QUICK EDIT POP-UP
+def quick_scenario():
+    section('Quick edit pop-up: monthly rent, old balance, total to collect (saved with the name)')
+    STATE['today'] = date(2026, 12, 3)
+    mod = load_app('app_quick')
+    db = new_db(mod)
+    ravi = add_student(db, 'Ravi Kumar', '2026-11-01', rent=6000, room=3)
+    add_pay(db, ravi, 2000, '2026-11-02')                   # November: 4,000 left unpaid
+    sita = add_student(db, 'Sita Ram', '2026-11-05', rent=5000, room=4)
+    add_pay(db, sita, 5000, '2026-11-05')                   # Sita paid November in full: no old balance
+    mod.sync_rent(db)
+    mod.do_delete_all_data(db, 'Teja', '2026-11')            # 4,000 becomes Ravi's old balance
+    db.commit()
+    c = mod.app.test_client()
+    login(c)
+    with c.session_transaction() as s_:
+        s_['person'] = 'Gopi'
+    a = c.get('/admin/students/%d/quick' % ravi).get_json()
+    check('Pop-up data: monthly 6,000, old balance 4,000, this month 6,000, total 10,000',
+          a and a['monthly'] == 6000 and a['old_left'] == 4000 and a['this_left'] == 6000 and a['total'] == 10000
+          and a['old_editable'], a)
+    check('Pop-up says who will save it (Gopi)', a and a['person'] == 'Gopi')
+    c.post('/admin/students/%d/record-payment' % ravi, data={'csrf_token': 'tok', 'amount': '1000', 'payment_date': '2026-12-03',
+                                                            'payment_mode': 'Cash', 'cash_amount': '1000', 'for_month': 'auto'})
+    a = c.get('/admin/students/%d/quick' % ravi).get_json()
+    check('After paying 1,000: old balance 3,000 left, total 9,000', a['old_left'] == 3000 and a['total'] == 9000, a)
+    r = c.post('/admin/students/%d/quick-edit' % ravi, data={'csrf_token': 'tok', 'back': '/admin/due-list', 'name': 'Ravi Kumar',
+                                                           'contact': '9876543210', 'monthly_rent': '6500', 'old_balance': '2500'})
+    a = c.get('/admin/students/%d/quick' % ravi).get_json()
+    st = student(db, ravi)
+    check('Save goes back to the Due List', r.status_code == 302 and r.headers['Location'].endswith('/admin/due-list'))
+    check('Edit: monthly 6,500 + old balance 2,500 -> total to collect 9,000 (the 1,000 paid is not counted twice)',
+          a['monthly'] == 6500 and a['old_left'] == 2500 and a['this_left'] == 6500 and a['total'] == 9000, a)
+    check('Stored the same way Delete All stores it (Total Rent 10,000 = 6,500 + 3,500 old incl. 1,000 paid)',
+          st['total_rent'] == 10000 and st['last_carry'] == 3500 and st['old_balance'] == 3500, (st['total_rent'], st['last_carry']))
+    due, _ = mod.get_due_and_upcoming(db)
+    rv = [x for x in due if x['name'] == 'Ravi Kumar']
+    check('Due List shows the new amounts (this month 6,500 + old 2,500 = 9,000)',
+          rv and rv[0]['due_this'] == 6500 and rv[0]['due_old'] == 2500 and rv[0]['due_total'] == 9000,
+          rv and (rv[0]['due_this'], rv[0]['due_old'], rv[0]['due_total']))
+    r = c.post('/admin/students/%d/quick-edit' % ravi, data={'csrf_token': 'tok', 'back': '/admin/due-list', 'name': 'Ravi Kumar',
+                                                           'contact': '12345', 'monthly_rent': '1', 'old_balance': '0'})
+    check('Wrong phone number: nothing is changed', student(db, ravi)['total_rent'] == 10000)
+    page = c.get('/admin/due-list').get_data(as_text=True)
+    check('Due List: Edit opens the pop-up (no full page)', 'data-quick-edit="%d"' % ravi in page and 'quickEditModal' in page)
+    check('Due List shows "Last change by Gopi"', 'Last change by <b>Gopi</b>' in page)
+    page = c.get('/admin').get_data(as_text=True)
+    check('Dashboard: Edit opens the same pop-up', 'data-quick-edit="%d"' % ravi in page and 'quickEditModal' in page)
+    rows = [dict(x) for x in db.execute("SELECT person, action FROM admin_activity WHERE page LIKE %s", ('%quick-edit',)).fetchall()]
+    check('The pop-up save is in "Who did what" with the name Gopi', any(x['person'] == 'Gopi' and 'Saved by Gopi' in x['action'] for x in rows), rows)
+    # a student without an old balance from Delete All: rent can change, old balance is read-only
+    a = c.get('/admin/students/%d/quick' % sita).get_json()
+    c.post('/admin/students/%d/quick-edit' % sita, data={'csrf_token': 'tok', 'name': 'Sita Ram', 'contact': '9876543210',
+                                                       'monthly_rent': '5200', 'old_balance': '0'})
+    b = c.get('/admin/students/%d/quick' % sita).get_json()
+    st = student(db, sita)
+    check('Student with no old balance: rent 5,000 -> 5,200, total rent 5,200, old balance stays 0',
+          a['old_left'] == 0 and b['monthly'] == 5200 and b['old_left'] == 0 and st['total_rent'] == 5200
+          and st['last_carry'] == 0, (a, b))
+
 if __name__ == '__main__':
-    for fn in (main_scenario, auto_scenario):
+    for fn in (main_scenario, auto_scenario, sync_scenario, owner_scenario, quick_scenario):
         try:
             fn()
         except Exception:

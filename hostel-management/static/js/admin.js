@@ -38,6 +38,10 @@ document.addEventListener('DOMContentLoaded', function () {
           if (matches) { visibleStudents++; anyVisible = true; }
         });
 
+        // Rooms are closed by default (short page). Searching / picking a room opens the rooms that match.
+        if (term || roomVal !== 'all') setOpen(block, visibleStudents > 0 || (roomVal !== 'all' && !term));
+        else if (!block.dataset.userOpen) setOpen(block, false);
+
         const searchEmptyMsg = block.querySelector('.search-empty-msg');
         if (searchEmptyMsg) {
           searchEmptyMsg.classList.toggle('hidden', !(term && totalStudents > 0 && visibleStudents === 0));
@@ -51,6 +55,33 @@ document.addEventListener('DOMContentLoaded', function () {
       noResultsMsg.classList.toggle('hidden', !(term && !anyVisible));
     }
   }
+
+  function setOpen(block, open) {
+    block.classList.toggle('room-collapsed', !open);
+    const btn = block.querySelector('.room-toggle');
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  document.querySelectorAll('.room-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const block = btn.closest('.room-block');
+      const open = block.classList.contains('room-collapsed');
+      setOpen(block, open);
+      if (open) block.dataset.userOpen = '1'; else delete block.dataset.userOpen;
+    });
+  });
+
+  document.querySelectorAll('.rooms-all').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const section = btn.closest('.hostel-section');
+      const open = btn.textContent.indexOf('Open') === 0;
+      section.querySelectorAll('.room-block').forEach(function (b) {
+        setOpen(b, open);
+        if (open) b.dataset.userOpen = '1'; else delete b.dataset.userOpen;
+      });
+      btn.textContent = open ? 'Close all rooms' : 'Open all rooms';
+    });
+  });
 
   if (searchInput) {
     searchInput.addEventListener('input', applyFilters);

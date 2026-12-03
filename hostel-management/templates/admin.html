@@ -23,6 +23,28 @@
 <div class="animate-slide-up admin-dash dash-v3">
   <div class="dash-blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
+  {% if today_money %}
+  <!-- Today's money reminder: has today's hostel / canteen spending and income been added? -->
+  <section class="card p-4 mb-4 sm:mb-5 {{ 'border-l-4 border-amber-400' if today_money.missing else 'border-l-4 border-green-500' }}">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <p class="font-bold text-slate-800">
+        {% if today_money.missing %}<i class="fa-solid fa-bell text-amber-500 mr-1"></i>Reminder: add today's money ({{ today_money.missing }} not added yet)
+        {% else %}<i class="fa-solid fa-circle-check text-green-600 mr-1"></i>Today's money is all added{% endif %}
+      </p>
+      <a href="{{ url_for('expenditure') }}" class="btn-primary text-sm px-4 py-2"><i class="fa-solid fa-plus mr-1"></i>Add now</a>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+      {% for r in today_money.rows %}
+      <a href="{{ url_for('expenditure') }}" class="rounded-xl px-3 py-2 text-sm border {{ 'border-green-200 bg-green-50' if r.count else 'border-amber-200 bg-amber-50' }}">
+        <span class="block font-semibold text-slate-700"><i class="fa-solid {{ r.icon }} mr-1 text-slate-400"></i>{{ r.label }}</span>
+        {% if r.count %}<span class="text-green-700 font-bold">₹{{ '{:,.0f}'.format(r.amount) }} added</span>
+        {% else %}<span class="text-amber-700 font-bold">Not added yet</span>{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   {% if month_end_notice %}
   <section class="mb-4 sm:mb-5" style="border-radius:1.1rem;border:1px solid #FCD34D;background:#FFFBEB;padding:.9rem 1rem;color:#78350F">
     <div class="font-extrabold" style="font-size:.95rem"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Month-end reminder — {{ month_end_notice.label }} has not been closed yet</div>
@@ -234,26 +256,43 @@
   <!-- ROOM-WISE VIEW -->
   {% for hostel in hostels %}
   <section class="hostel-section mb-8 sm:mb-10 scroll-mt-40" data-hostel-section="{{ hostel }}">
-    <h2 class="hostel-title">
+    <h2 class="hostel-title flex items-center">
       <i class="fa-solid {{ 'fa-house' if hostel == 'Old Hostel' else 'fa-city' }}"></i>
       {{ hostel.upper() }}
+      <button type="button" class="rooms-all ml-auto text-xs font-bold normal-case px-3 py-1.5 rounded-lg bg-white/80 text-primary border border-slate-200">Open all rooms</button>
     </h2>
+    <p class="text-xs text-slate-500 -mt-2 mb-3">Tap a room to see its students. Search above opens the matching rooms.</p>
 
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
       {% for room_no in rooms_for_hostel(hostel) %}
       {% set students = rooms_structure[hostel][room_no] %}
-      <div class="room-block" data-hostel="{{ hostel }}" data-room="{{ room_no }}">
+      {% set ns_ = namespace(o=0) %}{% for s in students %}{% if (s.balance or 0) > 0 %}{% set ns_.o = ns_.o + 1 %}{% endif %}{% endfor %}{% set owing = ns_.o %}
+      <div class="room-block room-collapsed" data-hostel="{{ hostel }}" data-room="{{ room_no }}">
         <div class="room-card">
-          <div class="room-header">
-            <span><i class="fa-solid fa-door-open mr-1.5"></i>{{ room_label(room_no).upper() }}</span>
+          <button type="button" class="room-header room-toggle w-full text-left" aria-expanded="false">
+            <span><i class="fa-solid fa-chevron-right room-chev mr-1.5"></i>{{ room_label(room_no).upper() }}
+              {% if owing %}<span class="room-owe">{{ owing }} owe</span>{% endif %}</span>
             <span class="occupancy-badge {{ 'occupancy-full' if students and students|length >= students[0].sharing }} {{ 'occupancy-over' if students and students|length > students[0].sharing }}">
               {{ students|length }} / {{ students[0].sharing if students else '—' }} occupied{% if students and students|length > students[0].sharing %} &bull; +{{ students|length - students[0].sharing }} adjusting{% endif %}
             </span>
-          </div>
+          </button>
           <div class="room-body">
             {% if not students %}
             <p class="empty-msg"><i class="fa-regular fa-circle-xmark mr-1"></i>No students assigned.</p>
             {% else %}
+            <form method="POST" action="{{ url_for('change_room_sharing') }}" class="flex items-center gap-2 mb-3 text-sm"
+                  onsubmit="return confirm('Change {{ hostel }} {{ room_label(room_no) }} to ' + this.sharing.value + ' sharing?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="hostel" value="{{ hostel }}">
+              <input type="hidden" name="room_number" value="{{ room_no }}">
+              <label class="text-slate-500 shrink-0" for="sh-{{ hostel[:3] }}-{{ room_no }}">Room sharing</label>
+              <select id="sh-{{ hostel[:3] }}-{{ room_no }}" name="sharing" class="form-input py-1.5 text-sm flex-1 min-w-0">
+                {% for n in range(students|length, 10) %}{% if n >= 1 %}
+                <option value="{{ n }}" {{ 'selected' if n == students[0].sharing }}>{{ n }} sharing</option>
+                {% endif %}{% endfor %}
+              </select>
+              <button type="submit" class="btn-outline text-xs px-3 py-2 shrink-0">Save</button>
+            </form>
             <p class="search-empty-msg hidden text-sm text-slate-400 italic py-2">No matching students.</p>
             {% for s in students %}
             <div class="student-card" data-name="{{ s.name|lower }}" data-contact="{{ s.contact }}">
@@ -314,9 +353,9 @@
                 <a href="{{ url_for('student_payment_details', student_id=s.id) }}" class="btn-primary flex-1 text-center text-sm py-2 flex items-center justify-center gap-1.5">
                   <i class="fa-solid fa-indian-rupee-sign"></i> Payments
                 </a>
-                <a href="{{ url_for('edit_student', student_id=s.id) }}" class="btn-edit flex-1">
+                <button type="button" data-quick-edit="{{ s.id }}" class="btn-edit flex-1">
                   <i class="fa-solid fa-pen"></i> Edit
-                </a>
+                </button>
                 <button type="button" class="btn-delete flex-1"
                         data-delete-url="{{ url_for('delete_student', student_id=s.id) }}"
                         data-student-name="{{ s.name }}"
@@ -360,6 +399,8 @@
     </form>
   </div>
 </div>
+
+{% include '_quick_edit.html' %}
 
 <!-- PHOTO MODAL -->
 <div id="photoModal" class="modal-overlay hidden">

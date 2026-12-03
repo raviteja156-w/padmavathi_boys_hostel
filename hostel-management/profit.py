@@ -28,7 +28,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import flash, redirect, render_template, request, session, url_for
 
 HOSTELS = ('Old Hostel', 'New Hostel')
 _CACHE = {'t': 0.0, 'pays': None}
@@ -41,9 +41,9 @@ def _month_key(d):
 
 def collect_payments(db, ctx, fresh=False):
     """Every confirmed student payment: live rows + rows kept in Delete-All backups (deduplicated by id)."""
+    # SYNC: no cache between requests any more (it could show a payment confirmed a moment ago as missing).
+    # Repeat reads inside one page are answered from memory by the database wrapper instead.
     now = time.time()
-    if not fresh and _CACHE['pays'] is not None and now - _CACHE['t'] < CACHE_SECONDS:
-        return _CACHE['pays']
     seen = {}
     for r in db.execute("SELECT * FROM payment_submissions WHERE status='CONFIRMED'").fetchall():
         p = dict(r)
@@ -374,6 +374,19 @@ def register(app, ctx):
                     pass
             return redirect(url_for('month_report_page', month=key, who=who))
         who = request.args.get('who')
+        person = session.get('person')
+        if who not in REPORT_VIEWERS and person in REPORT_VIEWERS:
+            # The app already asked who is using it: open the report for that person (the view is still saved).
+            try:
+                db.execute('INSERT INTO month_report_views (month_key, viewer, viewed_at) VALUES (%s, %s, %s)',
+                           (key, person, ctx['now_ist']().isoformat()))
+                db.commit()
+            except Exception:
+                try:
+                    db.conn.rollback()
+                except Exception:
+                    pass
+            return redirect(url_for('month_report_page', month=key, who=person))
         today = ctx['today_ist']()
         common = dict(key=key, label=ctx['cycle_label'](key), viewers=REPORT_VIEWERS,
                       this_key=_month_key(today), last_key=resolve_month('last', ctx), views=_report_views(db, key))

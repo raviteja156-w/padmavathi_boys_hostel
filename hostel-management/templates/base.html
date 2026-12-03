@@ -208,31 +208,36 @@
                     </div>
                     <i class="fa-solid fa-wand-magic-sparkles ml-auto text-indigo-100"></i>
                 </div>
-                <p class="text-xs text-indigo-50 mt-2 leading-snug">Use AI Assistant to make your work easier.</p>
             </a>
 
-            <div class="sb-title">Manage</div>
+            {% if acting_person %}
+            <a href="{{ url_for('choose_person', next=request.full_path.rstrip('?')) }}" class="sb-link" style="background:#EEF2FF;color:#3730A3;font-weight:700">
+                <i class="fa-solid fa-user-check fa-fw"></i> You are: {{ acting_person }}
+                <span class="ml-auto text-[11px] font-semibold underline">Change</span>
+            </a>
+            {% endif %}
+
+            <div class="sb-title">Daily work</div>
             <a href="{{ url_for('admin_dashboard') }}" class="sb-link {{ 'active' if request.endpoint == 'admin_dashboard' }}">
                 <i class="fa-solid fa-gauge fa-fw"></i> Dashboard
-            </a>
-            <a href="{{ url_for('admin_dashboard') }}#studentList" class="sb-link {{ 'active' if request.endpoint in ('edit_student', 'student_payment_details') }}">
-                <i class="fa-solid fa-users fa-fw"></i> Students &amp; Payment Control
             </a>
             <a href="{{ url_for('admin_payments') }}" class="sb-link {{ 'active' if request.endpoint == 'admin_payments' }}">
                 <i class="fa-solid fa-hourglass-half fa-fw"></i> Today's Payments
                 {% if nav.get('pending') %}<span class="sb-count">{{ nav.pending }}</span>{% endif %}
             </a>
-            <a href="{{ url_for('month_payments') }}" class="sb-link {{ 'active' if request.endpoint == 'month_payments' }}">
-                <i class="fa-solid fa-wallet fa-fw"></i> This Month Payments
-            </a>
             <a href="{{ url_for('due_list') }}" class="sb-link {{ 'active' if request.endpoint == 'due_list' }}">
                 <i class="fa-solid fa-calendar-days fa-fw"></i> Due List
             </a>
-            <a href="{{ url_for('hostel_calculator') }}" class="sb-link {{ 'active' if request.endpoint == 'hostel_calculator' }}">
-                <i class="fa-solid fa-calculator fa-fw"></i> Hostel Calculator
+            <a href="{{ url_for('admin_dashboard') }}#studentList" class="sb-link {{ 'active' if request.endpoint in ('edit_student', 'student_payment_details') }}">
+                <i class="fa-solid fa-users fa-fw"></i> Students &amp; Payment Control
             </a>
-            <a href="{{ url_for('how_cards_work_page') }}" class="sb-link {{ 'active' if request.endpoint == 'how_cards_work_page' }}">
-                <i class="fa-solid fa-circle-play fa-fw"></i> How cards are calculated
+            <a href="{{ url_for('add_student') }}" class="sb-link {{ 'active' if request.endpoint == 'add_student' }}">
+                <i class="fa-solid fa-user-plus fa-fw"></i> Add Student
+            </a>
+
+            <div class="sb-title">Money</div>
+            <a href="{{ url_for('month_payments') }}" class="sb-link {{ 'active' if request.endpoint == 'month_payments' }}">
+                <i class="fa-solid fa-wallet fa-fw"></i> This Month Payments
             </a>
             <a href="{{ url_for('expenditure') }}" class="sb-link {{ 'active' if request.endpoint == 'expenditure' }}">
                 <i class="fa-solid fa-receipt fa-fw"></i> Expenditure
@@ -240,39 +245,49 @@
             <a href="{{ url_for('profit_loss') }}" class="sb-link {{ 'active' if request.endpoint == 'profit_loss' }}">
                 <i class="fa-solid fa-chart-line fa-fw"></i> Profit / Loss
             </a>
-            <a href="{{ url_for('admin_notes') }}" class="sb-link {{ 'active' if request.endpoint == 'admin_notes' }}">
-                <i class="fa-solid fa-note-sticky fa-fw"></i> Notes
-                {% if nav.get('notes') %}<span class="sb-count" style="background:#CA8A04">{{ nav.notes }}</span>{% endif %}
-            </a>
-            <a href="{{ url_for('deleted_students') }}" class="sb-link {{ 'active' if request.endpoint == 'deleted_students' }}">
-                <i class="fa-solid fa-user-slash fa-fw"></i> Deleted Students
-                {% if nav.get('deleted') %}<span class="sb-count" style="background:#DC2626">{{ nav.deleted }}</span>{% endif %}
-            </a>
+
+            <div class="sb-title">Students &amp; rooms</div>
             <a href="{{ url_for('guests') }}" class="sb-link {{ 'active' if request.endpoint == 'guests' }}">
                 <i class="fa-solid fa-suitcase-rolling fa-fw"></i> Guests
                 {% if nav.get('guests') %}<span class="sb-count" style="background:#0F766E">{{ nav.guests }}</span>{% endif %}
-            </a>
-            <a href="{{ url_for('reset_payments') }}" class="sb-link {{ 'active' if request.endpoint == 'reset_payments' }}" style="color:#B91C1C">
-                <i class="fa-solid fa-eraser fa-fw" style="color:#B91C1C"></i> Delete All Data
-                {% if nav.get('trash') %}<span class="sb-count" style="background:#DC2626" title="Deleted data you can still revert">{{ nav.trash }}</span>{% endif %}
             </a>
             <a href="{{ url_for('pause_bed') }}" class="sb-link {{ 'active' if request.endpoint == 'pause_bed' }}">
                 <i class="fa-solid fa-bed-pulse fa-fw"></i> Pause Bed
                 {% if nav.get('pauses') %}<span class="sb-count" style="background:#7C3AED">{{ nav.pauses }}</span>{% endif %}
             </a>
+            <a href="{{ url_for('deleted_students') }}" class="sb-link {{ 'active' if request.endpoint == 'deleted_students' }}">
+                <i class="fa-solid fa-user-slash fa-fw"></i> Deleted Students
+                {% if nav.get('deleted') %}<span class="sb-count" style="background:#DC2626">{{ nav.deleted }}</span>{% endif %}
+            </a>
+            <a href="{{ url_for('admin_notes') }}" class="sb-link {{ 'active' if request.endpoint == 'admin_notes' }}">
+                <i class="fa-solid fa-note-sticky fa-fw"></i> Notes
+                {% if nav.get('notes') %}<span class="sb-count" style="background:#CA8A04">{{ nav.notes }}</span>{% endif %}
+            </a>
 
-            <div class="sb-title">Settings</div>
+            <div class="sb-title">Tools &amp; settings</div>
             <a href="{{ url_for('payment_settings') }}" class="sb-link {{ 'active' if request.endpoint == 'payment_settings' }}">
                 <i class="fa-solid fa-qrcode fa-fw"></i> Payment Settings
-            </a>
-            <a href="{{ url_for('add_student') }}" class="sb-link {{ 'active' if request.endpoint == 'add_student' }}">
-                <i class="fa-solid fa-user-plus fa-fw"></i> Add Student
             </a>
             <a href="{{ url_for('payments_lookup') }}" class="sb-link {{ 'active' if request.endpoint and request.endpoint.startswith('payments_') }}">
                 <i class="fa-solid fa-mobile-screen fa-fw"></i> Student Payment Page
             </a>
             <a href="{{ url_for('export_excel') }}" class="sb-link">
                 <i class="fa-solid fa-file-excel fa-fw"></i> Download Excel
+            </a>
+            <a href="{{ url_for('admin_activity') }}" class="sb-link {{ 'active' if request.endpoint == 'admin_activity' }}">
+                <i class="fa-solid fa-clock-rotate-left fa-fw"></i> Who did what
+            </a>
+            <a href="{{ url_for('hostel_calculator') }}" class="sb-link {{ 'active' if request.endpoint == 'hostel_calculator' }}">
+                <i class="fa-solid fa-calculator fa-fw"></i> Hostel Calculator
+            </a>
+            <a href="{{ url_for('how_cards_work_page') }}" class="sb-link {{ 'active' if request.endpoint == 'how_cards_work_page' }}">
+                <i class="fa-solid fa-circle-play fa-fw"></i> How cards are calculated
+            </a>
+
+            <div class="sb-title">Careful</div>
+            <a href="{{ url_for('reset_payments') }}" class="sb-link {{ 'active' if request.endpoint == 'reset_payments' }}" style="color:#B91C1C">
+                <i class="fa-solid fa-eraser fa-fw" style="color:#B91C1C"></i> Delete All Data
+                {% if nav.get('trash') %}<span class="sb-count" style="background:#DC2626" title="Deleted data you can still revert">{{ nav.trash }}</span>{% endif %}
             </a>
             <a href="{{ url_for('admin_logout') }}" class="sb-link" style="color:#B91C1C">
                 <i class="fa-solid fa-right-from-bracket fa-fw" style="color:#B91C1C"></i> Logout
