@@ -137,13 +137,13 @@ body.tour-open main { padding-bottom: 22rem !important; }
 .hostel-hero .hero-text { position: relative; isolation: isolate; }
 .hostel-hero .hero-text::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: -0.2rem; right: -0.3rem; height: 10.5rem; width: 78%;
-  background: url('../images/hostel-building.jpg') right top / cover no-repeat;
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.6) 30%, #000 60%), linear-gradient(to bottom, #000 55%, transparent 100%);
+  top: -0.2rem; right: -0.3rem; height: 10.8rem; width: 64%; max-width: 26rem;
+  background: url('../images/hostel-building.jpg') center 35% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.8) 22%, #000 40%), linear-gradient(to bottom, #000 72%, transparent 100%);
   -webkit-mask-composite: source-in;
-          mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.6) 30%, #000 60%), linear-gradient(to bottom, #000 55%, transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.8) 22%, #000 40%), linear-gradient(to bottom, #000 72%, transparent 100%);
           mask-composite: intersect;
-  border-radius: 1rem; opacity: 1; filter: brightness(1.25) saturate(1.1);
+  border-radius: 1rem; opacity: 1; filter: none;
 }
 
 
