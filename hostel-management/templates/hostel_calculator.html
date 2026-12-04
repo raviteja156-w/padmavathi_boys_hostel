@@ -343,7 +343,7 @@
       '<div class="kv mt-3"><div><small>Rent</small>' + inr(rupeesToPaise(s.rent)) + '</div><div class="text-green-700"><small>Paid</small>' + inr(rupeesToPaise(s.paid)) + '</div><div class="' + (s.balance > 0 ? 'text-red-600' : '') + '"><small>Balance</small>' + inr(rupeesToPaise(s.balance)) + '</div></div>' +
       '<div class="text-xs text-slate-600 mt-3 leading-relaxed">' + (s.joined ? 'Joined <b>' + esc(s.joined) + '</b> • rent due on day <b>' + s.due_day + '</b> every month<br>' : '<b class="text-red-600">No joined date set</b><br>') +
       (s.month_from ? 'Current rent month from <b>' + esc(s.month_from) + '</b>' : '') + (s.next_due ? ' • next due <b>' + esc(s.next_due) + '</b>' : '') +
-      (s.old_balance > 0 ? '<br><span class="text-violet-700 font-bold">Old balance ' + inr(rupeesToPaise(s.old_balance)) + ' added to rent</span>' : '') + '</div>' +
+      (s.old_balance > 0 ? '<br><span class="text-violet-700 font-bold">Old balance ' + inr(rupeesToPaise(s.old_balance)) + ' added</span>' : '') + '</div>' +
       '<h4 class="font-bold text-slate-700 mt-4">Payments counted in this rent month</h4>' + pays +
       '<div class="grid grid-cols-2 gap-2 mt-4"><button type="button" class="btn-primary py-3" data-add="' + s.id + '"><i class="fa-solid fa-plus mr-1"></i>Add ' + inr(rupeesToPaise(s.paid)) + '</button>' +
       '<a class="btn-outline py-3 text-center" href="' + DETAILS_URL.replace('/0/', '/' + s.id + '/') + '"><i class="fa-solid fa-pen mr-1"></i>Payments page</a></div>');

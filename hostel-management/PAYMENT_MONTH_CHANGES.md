@@ -102,3 +102,28 @@ Run `python tests/test_payment_month.py` from the `hostel-management` folder. It
   - The old balance can only be typed after a Delete All has run. Money still owed for earlier unpaid months can only go down by recording a payment.
   - The pop-up shows "Saved with your name: Gopi". Each Due List card shows "Last change by Gopi • time". "More details" opens the full edit page.
 
+## FINAL RULE (branch month-rule, 4 Dec 2026) - not merged yet
+
+- **Due dates come only from the joined date.** Joined 13 Dec -> 1st due 13 Dec (December rent), 2nd 13 Jan (January
+  rent) ... Joined on the 29th-31st -> last day of shorter months. From his due day a student is on the Due List until
+  that month is fully paid (Tomorrow list the day before).
+- **Every payment counts in ONE month**, chosen on every payment form (student submit, admin confirm, admin record,
+  edit payment, "Move to" buttons): **Last month / This month / Custom month**. There is no "Automatic" any more.
+  The oldest month not fully paid is pre-selected. The payment date is kept only for reference.
+- **Profit / Loss** counts the payment in that same month.
+- **More than the rent** -> the extra stays in that month ("₹2,000 extra in December"); it is not used for the next month.
+- **Total Rent never changes** (always the monthly rent). Unpaid earlier months = **Old balance**.
+  Due List: This month rent + Old balance = Total to collect.
+- **Delete All Data** removes every payment counted in the closed month or earlier. The unpaid part is kept as the
+  student's old balance for that month (new column students.old_dues) with the tag
+  "Old balance ₹X from November 2026 added". Total Rent is not touched. Revert puts it all back.
+  (A Delete All made before this rule can no longer be reverted; it can still be permanently deleted.)
+- **One-time switch on first start** (settings key month_rule_v1):
+  - an old balance that an earlier Delete All had added into Total Rent is taken back out and kept as the old balance
+    for the closed month;
+  - every confirmed payment without a month gets the oldest unpaid month. A payment that paid two months is split into
+    two payments (same date, mode and receipt, note "Split from one payment of ...").
+- Student payments page shows a month table (rent / paid / left / extra). Edit student and the quick-edit pop-up:
+  "Monthly Rent" and "Old balance still to collect".
+- Tests: tests/test_payment_month.py (93 checks, fake data only). tests/baseline_old.py removed (it compared against
+  the old automatic rule).

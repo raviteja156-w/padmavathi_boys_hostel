@@ -318,7 +318,7 @@ def close_db(exception=None):
         put_conn(db.conn)
 
 
-SCHEMA_VERSION = '2026-12-03a'   # change this whenever init_db() below gets a new table / column
+SCHEMA_VERSION = '2026-12-04a'   # change this whenever init_db() below gets a new table / column
 
 
 def init_db():
@@ -620,6 +620,8 @@ def init_db():
     # asked_month_key = what the student chose while the payment was PENDING (NULL = nothing chosen);
     # for_month_key   = what the admin decided (NULL = automatic, oldest due first); by / at = who and when.
     cur.execute("ALTER TABLE payment_submissions ADD COLUMN IF NOT EXISTS asked_month_key TEXT")
+    # FINAL RULE: old balances kept by month, JSON {"YYYY-MM": amount} (Total Rent stays the monthly rent).
+    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS old_dues TEXT")
     cur.execute("ALTER TABLE payment_submissions ADD COLUMN IF NOT EXISTS for_month_key TEXT")
     cur.execute("ALTER TABLE payment_submissions ADD COLUMN IF NOT EXISTS for_month_by TEXT")
     cur.execute("ALTER TABLE payment_submissions ADD COLUMN IF NOT EXISTS for_month_at TEXT")
@@ -1161,32 +1163,20 @@ def student_prefill_form(student, extra=None):
     return form
 
 
-def payment_due_choice(dues):
-    """From student_dues_by_month(): None when nothing earlier is unpaid (no choice is shown), else
-    {'last': {...}, 'this': {...} or None} - 'last' = every earlier month still due added together."""
-    earlier = [d for d in dues if d['kind'] in ('carry', 'prior') and d['due'] > 0.005]
-    if not earlier:
-        return None
-    this = next((d for d in dues if d['kind'] == 'cycle'), None)
-    last = {'month': earlier[-1]['month'], 'label': ' + '.join(d['label'] for d in earlier),
-            'due': round(sum(d['due'] for d in earlier), 2)}
-    return {'last': last, 'this': this}
-
-
 def render_record_payment(student, extra=None):
     """The existing Add Student page, pre-filled with the student's (locked) details."""
     try:
-        due_choice = payment_due_choice(student_dues_by_month(get_db(), student))
+        opt = month_choices(all_rent_states(get_db(), [student['id']])[0][1])
     except Exception:
-        app.logger.exception('Could not work out the dues by month')
-        due_choice = None
+        app.logger.exception('Could not work out the month choice')
+        opt = month_choices(None)
     return render_template(
         'record_payment.html',
         form=student_prefill_form(student, extra),
         record_payment=True,
         official_paid=_num(student.get('amount_paid')),
         student_photo=photo_url(student.get('photo_filename')),
-        due_choice=due_choice,
+        month_opt=opt,
     )
 
 
@@ -1222,6 +1212,7 @@ def pretty_date(value):
 
 
 app.jinja_env.filters['pretty_date'] = pretty_date
+app.jinja_env.filters['month_label'] = lambda k: cycle_label(k)
 app.jinja_env.globals['PAYMENT_MODES'] = PAYMENT_MODES
 app.jinja_env.globals['today_iso'] = lambda: today_ist().isoformat()
 
@@ -1391,18 +1382,6 @@ def confirmed_payments(db, student_ids=None):
     return out
 
 
-# ONE-TIME OCTOBER 2026 FIX: rent months that started between 1 and 29 Oct 2026 count every payment made in
-# October (the app had no joining-date rule before). The STRICT joining-date rule ("money paid before the due day
-# is last month's rent") applies to every due date from 30 Oct 2026 (today) onwards.
-HANDOVER_START = date(2026, 10, 1)
-STRICT_RULE_FROM = date(2026, 10, 30)
-
-
-def _in_handover(d):
-    """True for a rent month that started 1-29 Oct 2026 (counted the calendar way)."""
-    return d is not None and HANDOVER_START <= d < STRICT_RULE_FROM
-
-
 def _mkey(d):
     return d.strftime('%Y-%m')
 
@@ -1421,269 +1400,228 @@ def _prev_month_key(key):
     return f'{y - 1:04d}-12' if m == 1 else f'{y:04d}-{m - 1:02d}'
 
 
-def allocate_rent_months(student, pays, cleared, closed_month, today):
-    """THE RENT-MONTH RULE (see allocate_rent_ledger). Returns {payment_id: [[month, amount, kind], ...]}."""
-    return allocate_rent_ledger(student, pays, cleared, closed_month, today)[0]
+def _next_month_key(key):
+    y, m = int(key[:4]), int(key[5:7])
+    return f'{y + 1:04d}-01' if m == 12 else f'{y:04d}-{m + 1:02d}'
 
+
+def _add_months_key(key, n):
+    for _ in range(abs(n)):
+        key = _next_month_key(key) if n > 0 else _prev_month_key(key)
+    return key
+
+
+def _month_due_date(key, day):
+    """The due date inside month 'YYYY-MM' for a student whose joined day is `day`."""
+    return _due_on(int(key[:4]), int(key[5:7]), day)
+
+
+def student_old_dues(student):
+    """{'YYYY-MM': amount} = the old balances Delete All Data (or the admin) kept for the student, by month."""
+    raw = student.get('old_dues') if student else None
+    try:
+        d = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        d = {}
+    out = {}
+    for k, v in (d.items() if isinstance(d, dict) else []):
+        k = _valid_month_key(k)
+        try:
+            v = round(float(v), 2)
+        except (TypeError, ValueError):
+            continue
+        if k and v > 0.005:
+            out[k] = v
+    return dict(sorted(out.items()))
+
+
+# --------------------------------------------------------------------------
+# THE FINAL RULE (month based)
+#   * Due dates come ONLY from the joined date: joined 13 Dec -> 13 Dec (December rent), 13 Jan (January rent) ...
+#     (joined on the 29th-31st -> last day of shorter months). Each rent month is named after the calendar month
+#     its due date falls in. From his due day a student is in the Due List until that month is fully paid.
+#   * Every payment counts in ONE month, chosen when it is submitted / confirmed / recorded: Last month, This month
+#     or a Custom month (for_month_key). The payment date is kept only for reference - it is never used to work
+#     anything out. Profit / Loss counts the payment in the same month.
+#   * More than the month's rent -> the extra stays in that month ("₹2,000 extra in December").
+#   * Total Rent never changes (it is always the monthly rent). Unpaid earlier months are the OLD BALANCE.
+#     Total to collect = this month's rent + old balance. Delete All Data keeps the unpaid part of the months it
+#     closes in students.old_dues ({'YYYY-MM': amount}) with an "Old balance ₹X from <Month>" tag; a payment
+#     marked for that month pays it.
+# --------------------------------------------------------------------------
 
 def allocate_rent_ledger(student, pays, cleared, closed_month, today):
-    """THE RENT-MONTH RULE. Every rupee a student pays is counted in the month it was paid FOR, not the month it
-    was paid in. Returns (alloc, buckets):
-      alloc   = {payment_id: [[month 'YYYY-MM', amount, kind], ...]} (a payment can be split);
-      buckets = the student's rent months [{'month', 'cap', 'paid', 'kind', 'current', 'virtual'}, ...]
-                (cap - paid = what is still due for that month).
-
-    A payment the ADMIN marked for a month (for_month_key) is put FIRST, whole, into that month:
-      the closed month that has a carried balance -> 'carry'; a month before the current rent month -> 'prior';
-      otherwise -> 'cycle'. A month without a bucket gets a 'virtual' one (no rent due in it).
-    Every other payment is used oldest-first over what is left:
-      1. the old balance carried by the last Delete All Data  -> kind 'carry', month = the month that was closed;
-      2. any earlier rent month that is still unpaid          -> kind 'prior' (e.g. November rent paid on 3 Dec);
-      3. the student's current rent month                     -> kind 'cycle'.
-    A rent month is named after the calendar month of its DUE DATE (joined 15 Nov -> due 15 Nov = November).
-    Money paid before a due day still belongs to the running month (the app has no advance payment).
-    Students without a joined date have no rent months: their payments count in the month they were paid
-    (or in the month the admin marked)."""
-    out = {}
-    ordered = sorted(pays or [], key=lambda p: (p['eff'], p['id']))
+    """The student's rent months and which month every payment counts in. Returns (alloc, buckets, cur_key, auto):
+      alloc   = {payment_id: [[month, amount, kind]]}
+      buckets = [{'month', 'cap', 'paid', 'kind', 'due', 'is_due', 'virtual', 'old', 'settled'}, ...] (month order)
+                kind: 'carry' (old balance month) / 'prior' (earlier rent month) / 'cycle' (current rent month) /
+                      'next' (a month whose due day has not come yet)
+      cur_key = the current rent month (the month of the last due day on or before today)
+      auto    = {payment_id: month} for payments that had no month yet (counted in the oldest unpaid month)."""
     joined = parse_iso_date(student.get('date_of_join'))
-    if not joined:
-        for p in ordered:
-            amt = round(float(p.get('amount') or 0), 2)
-            m = _valid_month_key(p.get('for_month_key')) or _mkey(p['date'])
-            out[p['id']] = [[m, amt, 'date']] if amt > 0 else []
-        return out, []
-    rent_total = float(student.get('total_rent') or 0)
-    carry = float(student.get('last_carry') or 0) if cleared else 0.0
-    carry = min(max(carry, 0.0), rent_total)
-    base = max(round(rent_total - carry, 2), 0.0)
-    jday = joined.day
-    if cleared:
-        d0 = _due_on(cleared.year, cleared.month, jday)
-        if d0 <= cleared:
-            d0 = _shift_month(cleared.replace(day=1), 1, jday)
-    else:
-        d0 = joined
-    buckets = []
-    if cleared and carry > 0.005:
-        buckets.append({'month': closed_month or _mkey(cleared), 'open': date.min, 'cap': carry, 'kind': 'carry', 'paid': 0.0})
-    buckets.append({'month': _mkey(d0), 'open': cleared or date.min, 'cap': (base if cleared else rent_total),
-                    'kind': 'cycle', 'due': d0, 'paid': 0.0})
-    d = d0
-    while len(buckets) < 120:
-        nd = _shift_month(d.replace(day=1), 1, jday)
-        if nd > today:
-            break
-        buckets.append({'month': _mkey(nd), 'open': nd, 'cap': base, 'kind': 'cycle', 'due': nd, 'paid': 0.0})
-        d = nd
-    cyc = [b for b in buckets if b['kind'] == 'cycle']
-    started = [b for b in cyc if b['due'] <= today]
-    current = started[-1] if started else cyc[0]
-    for b in cyc:
-        if b['due'] < current['due']:
-            b['kind'] = 'prior'
-    current['current'] = True
-    real = list(buckets)                    # the real rent months (automatic money only goes into these)
-    cur_month = current['month']
-    carry_b = next((b for b in real if b['kind'] == 'carry'), None)
-    auto = []
-    for p in ordered:
+    rent = round(float(student.get('total_rent') or 0), 2)
+    olds = student_old_dues(student)
+    jday = joined.day if joined else None
+    today_key = _mkey(today)
+    by = {}
+
+    def add(month, cap, kind, due, virtual=False):
+        b = by.get(month)
+        if b is not None:
+            b['cap'] = round(b['cap'] + cap, 2)
+            if kind != 'carry':
+                b['kind'], b['due'], b['virtual'] = kind, due, virtual
+            return b
+        b = by[month] = {'month': month, 'cap': round(cap, 2), 'paid': 0.0, 'kind': kind, 'due': due,
+                         'virtual': virtual, 'old': 0.0, 'settled': False}
+        return b
+
+    for m, amt in olds.items():
+        b = add(m, amt, 'carry', _month_due_date(m, jday) if jday else None)
+        b['old'] = amt
+    if joined:
+        jkey = _mkey(joined)
+        start = jkey
+        if closed_month and closed_month >= start:
+            start = _next_month_key(closed_month)
+        # A payment marked for a LATER month (paid in advance) opens the rent months up to it (not due yet).
+        ahead = [k for k in (_valid_month_key(p.get('for_month_key')) for p in pays or []) if k]
+        last_m = max([today_key, jkey] + [k for k in ahead if k >= start])
+        m = start
+        while m <= last_m and len(by) < 300:
+            add(m, rent, 'month', joined if m == jkey else _month_due_date(m, jday))
+            m = _next_month_key(m)
+        settled = parse_iso_date(student.get('settled_on'))
+        if settled and _mkey(settled) in by and by[_mkey(settled)]['kind'] == 'month':
+            by[_mkey(settled)]['settled'] = True     # "Already paid" pressed for that month (old feature)
+    elif not (closed_month and closed_month >= today_key):
+        add(today_key, rent, 'month', today)          # no joined date: rent is asked every calendar month
+    for b in by.values():
+        b['is_due'] = b['kind'] == 'carry' or (b['due'] is not None and b['due'] <= today)
+    started = sorted(k for k, b in by.items() if b['kind'] == 'month' and b['is_due'])
+    real_months = sorted(k for k, b in by.items() if b['kind'] == 'month')
+    cur_key = started[-1] if started else (real_months[0] if real_months else (
+        max(by) if by else today_key))
+
+    def kind_of(m):
+        return 'prior' if m < cur_key else ('cycle' if m == cur_key else 'next')
+
+    for k, b in by.items():
+        if b['kind'] == 'month':
+            b['kind'] = kind_of(k)
+    alloc, auto, untagged = {}, {}, []
+    for p in sorted(pays or [], key=lambda p: (p['date'], p['id'])):
+        amt = round(float(p.get('amount') or 0), 2)
+        if amt <= 0:
+            alloc[p['id']] = []
+            continue
         fk = _valid_month_key(p.get('for_month_key'))
         if not fk:
-            auto.append(p)
+            untagged.append((p, amt))
             continue
-        amt = round(float(p.get('amount') or 0), 2)
-        if amt <= 0:
-            out[p['id']] = []
-            continue
-        if carry_b and fk == carry_b['month']:
-            b = carry_b
-        else:
-            kind = 'prior' if fk < cur_month else 'cycle'
-            b = next((x for x in buckets if x['month'] == fk and x['kind'] in ('prior', 'cycle')), None)
-            if b is None:
-                b = {'month': fk, 'open': date.min, 'cap': 0.0, 'kind': kind, 'paid': 0.0, 'virtual': True}
-                buckets.append(b)
-        b['paid'] += amt
-        out[p['id']] = [[fk, amt, b['kind']]]
-    for p in auto:
-        amt = round(float(p.get('amount') or 0), 2)
-        if amt <= 0:
-            out[p['id']] = []
-            continue
-        opened = [b for b in real if b['open'] <= p['eff']] or [real[0]]
-        remaining, parts = amt, []
-        for b in opened:
-            room = round(b['cap'] - b['paid'], 2)
-            if room > 0.005 and remaining > 0.005:
-                take_ = min(room, remaining)
-                b['paid'] += take_
-                remaining = round(remaining - take_, 2)
-                parts.append([b['month'], round(take_, 2), b['kind']])
-        if remaining > 0.005:               # more than everything due so far: stays in the newest month
-            b = opened[-1]
-            b['paid'] += remaining
-            parts.append([b['month'], round(remaining, 2), b['kind']])
-        merged = []
-        for m, a, k in parts:
-            for x in merged:
-                if x[0] == m and x[2] == k:
-                    x[1] = round(x[1] + a, 2)
-                    break
-            else:
-                merged.append([m, a, k])
-        out[p['id']] = merged
-    return out, buckets
+        b = by.get(fk) or add(fk, 0.0, kind_of(fk), None, virtual=True)
+        b['paid'] = round(b['paid'] + amt, 2)
+        alloc[p['id']] = [[fk, amt, b['kind']]]
+    for p, amt in untagged:
+        # No month chosen (only payments from before this rule): the oldest month that is not fully paid.
+        real = [by[k] for k in sorted(by) if not by[k]['virtual']]
+        b = next((x for x in real if not x['settled'] and x['cap'] - x['paid'] > 0.005), None)
+        if b is None:
+            b = real[-1] if real else (by.get(_mkey(p['date'])) or add(_mkey(p['date']), 0.0, kind_of(_mkey(p['date'])),
+                                                                        None, virtual=True))
+        b['paid'] = round(b['paid'] + amt, 2)
+        alloc[p['id']] = [[b['month'], amt, b['kind']]]
+        auto[p['id']] = b['month']
+    buckets = [by[k] for k in sorted(by)]
+    for b in buckets:
+        b['left'] = 0.0 if b['settled'] else max(round(b['cap'] - b['paid'], 2), 0.0)
+        b['extra'] = round(b['paid'], 2) if b['virtual'] else max(round(b['paid'] - b['cap'], 2), 0.0)
+        b['current'] = b['month'] == cur_key
+        b['label'] = cycle_label(b['month'])
+    return alloc, buckets, cur_key, auto
 
 
-def rent_state(student, pays, today, cleared, alloc=None, cur_key=None):
-    """Everything about one student's rent today. Keys:
-    paid / balance  -> for the current rent month (what the app shows as Paid / Balance)
-    window_start    -> payments on or after this date are counted in 'paid'
-    status          -> 'due' (in the Due List), 'old' (only the old balance is due), 'tomorrow', or None
-    due_on, due_amount, days_overdue / days_until, next_due, no_due_date, counted (the counted payments)"""
-    rent = float(student.get('total_rent') or 0)
-    joined = parse_iso_date(student.get('date_of_join'))
-    tomorrow = today + timedelta(days=1)
-    s = {'status': None, 'no_due_date': False, 'next_due': None, 'cycle_closed': False, 'old_paid': 0.0}
-    alloc = alloc or {}
-
-    def adjust(counted, paid):
-        """Takes out of 'paid' the money that was paying an EARLIER month ('prior'); notes the part that cleared an
-        old carried balance ('carry'). Returns (counted, paid, old_paid)."""
-        prior_total = carry_total = 0.0
-        kept = []
-        for p in counted:
-            parts = alloc.get(p['id'])
-            if not parts:
-                kept.append(p)
-                continue
-            pr = sum(a for _m, a, k in parts if k == 'prior')
-            carry_total += sum(a for _m, a, k in parts if k == 'carry')
-            if pr > 0.005:
-                prior_total += pr
-                left_ = round(float(p['amount'] or 0) - pr, 2)
-                if left_ <= 0.005:
-                    continue
-                q = dict(p)
-                q['amount'] = left_
-                kept.append(q)
-            else:
-                kept.append(p)
-        return kept, round(paid - prior_total, 2), round(carry_total, 2)
-
-    mk = {'key': None}       # the student's current rent month 'YYYY-MM' (set below once it is known)
-
-    def in_window(p, start):
-        # A month the ADMIN chose wins over the payment date:
-        #   marked for the current rent month -> counted (e.g. paid 28 Nov, marked December);
-        #   marked for a LATER month          -> not counted (only seen when looking at an earlier day);
-        #   marked for an EARLIER month       -> by date as before (adjust() then takes it out as 'prior' /
-        #                                        notes it as 'carry'); when looking at an earlier day it is
-        #                                        counted even if dated later, because it is that month's money.
-        fk = _valid_month_key(p.get('for_month_key')) if mk['key'] else None
-        if fk:
-            if fk == mk['key']:
-                return True
-            if fk > mk['key']:
-                return False
-            if p['eff'] > today:
-                return True
-        return (p['eff'] >= start if start else True) and p['eff'] <= today
-
-    def take(start):
-        counted = [p for p in pays if in_window(p, start)]
-        return counted, round(sum(float(p['amount'] or 0) for p in counted), 2)
-
-    if not joined:
-        # No joined date: no due day can be worked out, so any balance is shown as due (with a warning).
-        start = cleared or LAUNCH_DATE
-        counted, paid = take(start)
-        owed = max(round(rent - paid, 2), 0)
-        settled = parse_iso_date(student.get('settled_on'))
-        if settled and (today - settled).days < 30:
-            owed = 0.0
-            s['settled'] = True
-        s.update(no_due_date=True, window_start=start, counted=counted, paid=paid, balance=owed)
-        if owed > 0.005:
-            s.update(status='due', due_on=today, due_amount=owed, days_overdue=0)
-        return s
-
+def _next_due_date(joined, today):
     if joined > today:
-        # Joins later: nothing is due yet; any money already taken counts for the first month.
-        counted, paid = take(None)
-        s.update(window_start=joined, counted=counted, paid=paid, balance=max(round(rent - paid, 2), 0),
-                 next_due=joined)
-        return s
+        return joined
+    d = _due_on(today.year, today.month, joined.day)
+    if d <= today:
+        d = _shift_month(today.replace(day=1), 1, joined.day)
+    return d
 
-    prv, cur, nxt = rent_cycle_dates(joined, today)
-    s['next_due'] = nxt
-    s['current_due'] = cur
-    # Current rent month: the running one, or (just after a Delete All in this rent month) the next one.
-    mk['key'] = cur_key or _mkey(nxt if (cleared and cleared >= cur) else cur)
-    s['cur_key'] = mk['key']
-    if cleared and cleared >= cur:
-        # Delete All Data ran during this rent month: its balance was moved into Total Rent (Old balance).
-        # Money paid since then first clears that old balance; the next due day asks for the full Total Rent.
-        counted, paid = take(cleared)
-        counted, paid, s['old_paid'] = adjust(counted, paid)
-        carry = float(student.get('last_carry') or 0)
-        if any(_valid_month_key(p.get('for_month_key')) for p in counted):
-            # Some money was marked for a month by the admin: only what really went to the old balance clears it.
-            owed_old = max(round(carry - s['old_paid'], 2), 0)
-        else:
-            owed_old = max(round(carry - paid, 2), 0)
-        s.update(cycle_closed=True, window_start=cleared, counted=counted, paid=paid,
-                 balance=max(round(rent - paid, 2), 0), owed_now=owed_old)
-        if owed_old > 0.005:
-            s.update(status='old', due_on=cur, due_amount=owed_old, days_overdue=(today - cur).days)
-        elif nxt == tomorrow and rent - paid > 0.005:
-            s.update(status='tomorrow', due_on=nxt, due_amount=round(rent - paid, 2), days_until=1)
-        return s
 
-    start = cur
-    if cleared and cleared < cur and (prv is None or cleared >= prv):
-        start = cleared          # paid after the last Delete All -> counts for this rent month
-    if prv is None:
-        start = None             # first rent month: money taken before joining (booking advance) counts too
-    elif _in_handover(cur):
-        start = max(HANDOVER_START, cleared) if cleared else HANDOVER_START   # October: whole calendar month counts
-    if parse_iso_date(student.get('settled_on')) == cur:
-        # The admin pressed "Already paid" for this rent month: nothing is due until the next due day.
-        # Money paid since the previous due day is shown as this month's payment.
-        counted, paid = take(min(start, prv) if prv else start)
-        counted, paid, s['old_paid'] = adjust(counted, paid)
-        s.update(window_start=(min(start, prv) if prv else start) or joined, counted=counted, paid=paid, balance=0.0,
-                 owed_now=0.0, settled=True)
-        if nxt == tomorrow:
-            s.update(status='tomorrow', due_on=nxt, due_amount=rent, days_until=1)
+def rent_state(student, pays, today, alloc, buckets, cur_key):
+    """Everything about one student's rent today (from allocate_rent_ledger). Keys:
+    paid / balance  -> the current rent month (what the app shows as Paid / Balance)
+    status          -> 'due' (this month's rent not fully paid), 'old' (only an old balance is unpaid),
+                       'tomorrow' (next due day is tomorrow), or None
+    due_on, due_amount (= total to collect now), days_overdue / days_until, next_due, current_due,
+    due_this / due_old (this month's rent / old balance still to collect), extras, old_tags, oldest_unpaid."""
+    joined = parse_iso_date(student.get('date_of_join'))
+    rent = round(float(student.get('total_rent') or 0), 2)
+    tomorrow = today + timedelta(days=1)
+    by = {b['month']: b for b in buckets}
+    real = [b for b in buckets if not b['virtual']]
+    # The month shown as Paid / Balance: the current rent month, or (when that month was closed by Delete All
+    # Data) the first open month after it.
+    show = by.get(cur_key)
+    if show is None or show['kind'] == 'carry' or show['virtual']:
+        show = next((b for b in real if b['kind'] in ('cycle', 'next')), show)
+    show_key = show['month'] if show else cur_key
+    counted = [p for p in pays if any(m == show_key for m, _a, _k in alloc.get(p['id'], []))]
+    paid = round(show['paid'], 2) if show else 0.0
+    balance = show['left'] if show and not show['virtual'] else (max(round(rent - paid, 2), 0.0) if not show else 0.0)
+    due_now = [b for b in real if b['is_due'] and b['left'] > 0.005]
+    due_amount = round(sum(b['left'] for b in due_now), 2)
+    cur_b = by.get(cur_key)
+    this_left = cur_b['left'] if (cur_b and cur_b['kind'] == 'cycle' and cur_b['is_due'] and not cur_b['virtual']) else 0.0
+    oldest = next((b['month'] for b in real if b['left'] > 0.005), None)
+    s = {'status': None, 'no_due_date': not joined, 'next_due': None, 'current_due': None, 'cur_key': show_key,
+         'rent_key': cur_key, 'paid': paid, 'balance': round(balance, 2), 'counted': counted,
+         'window_start': (show['due'] if show and show['due'] else None), 'cycle_closed': False,
+         'old_paid': round(sum(b['paid'] for b in buckets if b['kind'] == 'carry'), 2),
+         'owed_now': due_amount, 'due_amount': due_amount, 'due_this': 0.0, 'due_old': 0.0, 'due_this_later': False,
+         'extras': [(b['month'], b['extra']) for b in buckets if b['extra'] > 0.005],
+         'old_tags': [(b['month'], b['old']) for b in buckets if b['old'] > 0.005],
+         'oldest_unpaid': oldest, 'settled': bool(show and show['settled'])}
+    if not joined:
+        if due_amount > 0.005:
+            s.update(status='due', due_on=today, days_overdue=0, due_this=this_left or due_amount,
+                     due_old=round(due_amount - (this_left or due_amount), 2))
         return s
-    counted, paid = take(start)
-    counted, paid, s['old_paid'] = adjust(counted, paid)
-    owed = max(round(rent - paid, 2), 0)
-    s.update(window_start=start or joined, counted=counted, paid=paid, balance=owed, owed_now=owed)
-    if owed > 0.005:
-        s.update(status='due', due_on=cur, due_amount=owed, days_overdue=(today - cur).days)
-    elif nxt == tomorrow:
-        # Paid for this month; tomorrow is the next due day (anything paid before it is this month's rent).
-        if _in_handover(nxt):
-            # October due date: money already paid in October covers it (handover month).
-            nxt_start = max(HANDOVER_START, cleared) if cleared else HANDOVER_START
-            left = round(rent - sum(float(p['amount'] or 0) for p in pays if p['eff'] >= nxt_start and p['eff'] <= today), 2)
-            if left > 0.005:
-                s.update(status='tomorrow', due_on=nxt, due_amount=left, days_until=1)
+    s['next_due'] = _next_due_date(joined, today)
+    if joined <= today:
+        cd = _due_on(today.year, today.month, joined.day)
+        s['current_due'] = cd if cd <= today else _shift_month(today.replace(day=1), -1, joined.day)
+        if s['current_due'] < joined:
+            s['current_due'] = joined
+    if due_amount > 0.005:
+        first = due_now[0]
+        due_on = first['due'] or s['current_due'] or today
+        s.update(status='due' if this_left > 0.005 else 'old', due_on=due_on,
+                 days_overdue=max((today - due_on).days, 0))
+        if this_left > 0.005:
+            s.update(due_this=round(this_left, 2), due_old=round(due_amount - this_left, 2))
         else:
-            s.update(status='tomorrow', due_on=nxt, due_amount=rent, days_until=1)
+            nb = by.get(_mkey(s['next_due']))
+            nxt_left = nb['left'] if nb and not nb['virtual'] else max(round(rent - (nb['paid'] if nb else 0), 2), 0.0)
+            s.update(due_this=round(nxt_left, 2), due_old=due_amount, due_this_later=True)
+        return s
+    if s['next_due'] == tomorrow:
+        nb = by.get(_mkey(tomorrow))
+        left = nb['left'] if nb and not nb['virtual'] else max(round(rent - (nb['paid'] if nb else 0), 2), 0.0)
+        if left > 0.005:
+            s.update(status='tomorrow', due_on=tomorrow, due_amount=round(left, 2), days_until=1,
+                     due_this=round(left, 2))
     return s
 
 
 def all_rent_states(db, student_ids=None, today=None):
-    """[(student dict, rent_state)] for every (or the given) student. `today` can be set to look at the books as
-    they were on an earlier day (used to close LAST month late). Each state also carries 'alloc' (which month every
-    payment is for) and 'tag_updates' (the rows whose stored rent month must be saved)."""
+    """[(student dict, rent_state)] for every (or the given) student. Each state also carries 'alloc' (which month
+    every payment counts in), 'buckets' (the rent months), 'tag_updates' (rent_month / rent_parts to save) and
+    'auto_tags' (payments that had no month yet: [(month, payment_id)])."""
     today = today or today_ist()
-    cleared = get_cleared_on(db)
-    closed_month = get_closed_month(db, cleared)
+    closed_month = get_closed_month(db)
     pays = confirmed_payments(db, student_ids)
     q = 'SELECT * FROM students'
     params = []
@@ -1694,39 +1632,42 @@ def all_rent_states(db, student_ids=None, today=None):
     for r in db.execute(q, params).fetchall():
         st = dict(r)
         plist = pays.get(st['id'], [])
-        alloc, buckets = allocate_rent_ledger(st, plist, cleared, closed_month, today)
-        cur_b = next((b for b in buckets if b.get('current')), None)
-        s_ = rent_state(st, plist, today, cleared, alloc, cur_key=(cur_b['month'] if cur_b else None))
+        alloc, buckets, cur_key, auto = allocate_rent_ledger(st, plist, None, closed_month, today)
+        s_ = rent_state(st, plist, today, alloc, buckets, cur_key)
         s_['alloc'] = alloc
         s_['buckets'] = buckets
         ups = []
         for p in plist:
             parts = alloc.get(p['id'], [])
             js = json.dumps(parts, separators=(',', ':'))
-            main = max(parts, key=lambda x: x[1])[0] if parts else None
+            main = parts[0][0] if parts else None
             if (p.get('rent_parts') or '') != js or (p.get('rent_month') or None) != main:
                 ups.append((main, js, p['id']))
         s_['tag_updates'] = ups
+        s_['auto_tags'] = [(m, pid) for pid, m in auto.items()]
         out.append((st, s_))
     return out
 
 
 def persist_rent_tags(db, states):
-    """Saves each payment's rent month (see allocate_rent_months) so the Profit / Loss page and the Delete All
-    backups know which month every payment is for."""
+    """Saves each payment's month: rent_month / rent_parts (read by Profit / Loss and the Delete All backups) and,
+    ONCE, for_month_key for a payment that had no month yet (so it never moves again)."""
     rows = [u for _st, s_ in states for u in s_.get('tag_updates', [])]
-    if rows:
+    autos = [u for _st, s_ in states for u in s_.get('auto_tags', [])]
+    if rows or autos:
         db.forget() if hasattr(db, 'forget') else None
         cur = db.conn.cursor()
-        psycopg2.extras.execute_batch(cur, 'UPDATE payment_submissions SET rent_month=%s, rent_parts=%s WHERE id=%s',
-                                      rows, page_size=200)
+        if rows:
+            psycopg2.extras.execute_batch(cur, 'UPDATE payment_submissions SET rent_month=%s, rent_parts=%s WHERE id=%s',
+                                          rows, page_size=200)
+        if autos:
+            psycopg2.extras.execute_batch(cur, "UPDATE payment_submissions SET for_month_key=%s, for_month_by='app' "
+                                               'WHERE id=%s AND for_month_key IS NULL', autos, page_size=200)
 
 
 def student_dues_by_month(db, student, state=None):
-    """What a student still owes, month by month, from the rent ledger (cap - paid of every rent month):
-    [{'month': 'YYYY-MM', 'label': 'November 2026', 'due': 1500.0, 'kind': 'carry' | 'prior' | 'cycle'}, ...]
-    Earlier months first (only those with something still due), then the current rent month (always listed,
-    due can be 0). 'Last month due' = the sum of the carry + prior entries."""
+    """[{'month', 'label', 'due', 'kind'}] - every month the student still has to pay (old balance months first),
+    then the current rent month (always listed, due can be 0)."""
     if state is None:
         try:
             _st, state = all_rent_states(db, [student['id']])[0]
@@ -1734,71 +1675,72 @@ def student_dues_by_month(db, student, state=None):
             return []
     earlier, current = [], []
     for b in state.get('buckets') or []:
-        if b.get('virtual'):
+        if b['virtual']:
             continue
-        due = max(round(b['cap'] - b['paid'], 2), 0.0)
-        item = {'month': b['month'], 'label': cycle_label(b['month']), 'due': due,
-                'kind': 'cycle' if b.get('current') else b['kind']}
-        if b.get('current'):
+        item = {'month': b['month'], 'label': b['label'], 'due': b['left'], 'kind': b['kind']}
+        if b['current']:
             current.append(item)
-        elif b['kind'] in ('carry', 'prior') and due > 0.005:
+        elif b['kind'] in ('carry', 'prior') and b['left'] > 0.005:
             earlier.append(item)
-    earlier.sort(key=lambda x: x['month'])
     return earlier + current[:1]
 
 
+# Custom month: up to 3 years back and 12 months ahead.
+CUSTOM_MONTHS_BACK = 36
+CUSTOM_MONTHS_AHEAD = 12
+
+
 def month_choices(state, today=None):
-    """The months the admin may count one of this student's payments in: the current rent month and the one
-    before it (never a future month). 'has_last' = the student really has an earlier rent month; if not, the
-    admin must confirm choosing last month."""
+    """The "Which month is this payment for?" choice: Last month / This month (calendar months, by today's date)
+    or a Custom month. 'default' = the month pre-selected: the oldest month the student has not fully paid
+    (or the month after his last rent month when everything is paid)."""
     today = today or today_ist()
-    now_key = _mkey(today)
-    cur = (state or {}).get('cur_key') or now_key
-    real = [b for b in (state or {}).get('buckets') or [] if not b.get('virtual')]
-    earlier = sorted({b['month'] for b in real if b['month'] < cur})
-    last = earlier[-1] if earlier else _prev_month_key(cur)
-    allowed = [k for k in (cur, last) if k <= now_key]
-    return {'cur': cur if cur <= now_key else None, 'last': last, 'cur_label': cycle_label(cur),
-            'last_label': cycle_label(last), 'has_last': bool(earlier), 'allowed': allowed}
+    this_key = _mkey(today)
+    last_key = _prev_month_key(this_key)
+    default = None
+    if state:
+        default = state.get('oldest_unpaid')
+        if not default:
+            real = [b['month'] for b in state.get('buckets') or [] if not b['virtual']]
+            default = _next_month_key(real[-1]) if real else this_key
+    default = default or this_key
+    pick = 'this' if default == this_key else ('last' if default == last_key else 'custom')
+    unpaid = [{'month': b['month'], 'label': b['label'], 'left': b['left']}
+              for b in (state or {}).get('buckets') or [] if not b['virtual'] and b['left'] > 0.005
+              and (b['is_due'] or b['month'] <= this_key)]
+    return {'unpaid': unpaid, 'this': this_key, 'last': last_key, 'this_label': cycle_label(this_key), 'last_label': cycle_label(last_key),
+            'default': default, 'default_label': cycle_label(default), 'pick': pick,
+            'min': _add_months_key(this_key, -CUSTOM_MONTHS_BACK), 'max': _add_months_key(this_key, CUSTOM_MONTHS_AHEAD),
+            # kept for older templates
+            'cur': this_key, 'cur_label': cycle_label(this_key), 'allowed': [this_key, last_key], 'has_last': True}
 
 
-def check_month_choice(db, student_id, raw, confirm_last=None, keep=None):
-    """Validates a "Count this payment in" choice. raw = 'auto' or 'YYYY-MM'.
-    Returns (ok, month_key or None for automatic, error message). `keep` = the payment's current month (it may
-    stay as it is even if it is no longer one of the two choices)."""
-    raw = (raw or 'auto').strip()
-    if raw in ('', 'auto'):
-        return True, None, ''
-    key = _valid_month_key(raw)
+def check_month_choice(db=None, student_id=None, raw=None, custom=None, keep=None):
+    """Reads a "Which month is this payment for?" answer: raw = 'YYYY-MM' (Last / This month buttons) or 'custom'
+    (then `custom` = the month typed). Returns (ok, 'YYYY-MM', error message). A month is always required."""
+    raw = (raw or '').strip()
+    key = _valid_month_key(custom) if raw == 'custom' else _valid_month_key(raw)
     if not key:
-        return False, None, 'Choose the month this payment counts in.'
+        return False, None, 'Choose the month this payment is for (Last month, This month or a Custom month).'
     if keep and key == keep:
         return True, key, ''
-    if not student_id:
-        return False, None, 'This payment has no student, so it can only be counted automatically.'
-    try:
-        _st, s = all_rent_states(db, [student_id])[0]
-    except IndexError:
-        return False, None, 'Student not found.'
-    opt = month_choices(s)
-    if key not in opt['allowed']:
-        return False, None, (f"A payment can only be counted in {opt['cur_label']} or {opt['last_label']} "
-                             '(never a future month).')
-    if key == opt['last'] and key != opt['cur'] and not opt['has_last'] and confirm_last != '1':
-        return False, None, (f"{opt['last_label']} has no rent month for this student. Tick "
-                             '"Yes, count it in last month" to do it anyway.')
+    this_key = _mkey(today_ist())
+    lo, hi = _add_months_key(this_key, -CUSTOM_MONTHS_BACK), _add_months_key(this_key, CUSTOM_MONTHS_AHEAD)
+    if not (lo <= key <= hi):
+        return False, None, f'Choose a month between {cycle_label(lo)} and {cycle_label(hi)}.'
     return True, key, ''
 
 
-def _delete_all_removes(p, close_month, as_of):
-    """Delete All Data closing `close_month` (as on `as_of`) removes (backs up) a payment only if its rent month is
-    the closed month or earlier AND it is dated on/before as_of or the admin marked it for the closed month or
-    earlier. A payment marked for a LATER month is kept even if it is dated earlier (dated 28 Nov, marked December)."""
-    fk = _valid_month_key(p.get('for_month_key'))
-    rm = fk or _valid_month_key(p.get('rent_month')) or _mkey(_pay_date(p))
-    if rm > close_month:
-        return False
-    return _pay_date(p) <= as_of or bool(fk and fk <= close_month)
+def month_choice_from_form(form, prefix='for_month', keep=None):
+    """check_month_choice for a form posted by the _month_choice.html macro."""
+    return check_month_choice(None, None, form.get(prefix), form.get(prefix + '_custom'), keep=keep)
+
+
+def _delete_all_removes(p, close_month, as_of=None):
+    """Delete All Data closing `close_month` removes (backs up) every payment counted in that month or earlier."""
+    rm = (_valid_month_key(p.get('for_month_key')) or _valid_month_key(p.get('rent_month'))
+          or _mkey(_pay_date(p)))
+    return rm <= close_month
 
 
 def _summary_fields(counted):
@@ -1835,7 +1777,7 @@ def sync_rent(db, student_ids=None, commit=True):
         f = _summary_fields(s['counted'])
         f['amount_paid'] = s['paid']
         f['balance'] = s['balance']
-        f['old_paid'] = s.get('old_paid', 0.0)
+        f['old_paid'] = 0.0      # Total Rent is only the monthly rent now: nothing to take out of the cards
         changed = [k for k, v in f.items()
                    if (st.get(k) or None) != (v or None)
                    and not (isinstance(v, float) and abs(float(st.get(k) or 0) - v) < 0.005)]
@@ -1852,12 +1794,10 @@ def sync_rent(db, student_ids=None, commit=True):
 
 
 def get_due_and_upcoming(db):
-    """(due_list, tomorrow_list) from the joined date only (see THE RULE above)."""
+    """(due_list, tomorrow_list) from the joined date only (see THE FINAL RULE above)."""
     today = today_ist()
     due_list, up_list = [], []
-    states_by_id = {}
     for st, s in all_rent_states(db):
-        states_by_id[st['id']] = s
         if s['status'] in ('due', 'old'):
             st.update(no_due_date=s['no_due_date'], old_only=(s['status'] == 'old'),
                       due_day=s['due_on'].day, due_on=s['due_on'].isoformat(), days_overdue=s['days_overdue'],
@@ -1868,39 +1808,23 @@ def get_due_and_upcoming(db):
             st.update(no_due_date=False, due_day=s['due_on'].day, due_on=s['due_on'].isoformat(),
                       days_until=(s['due_on'] - today).days, due_amount=s['due_amount'])
             up_list.append(st)
-    for st in due_list + up_list:
-        _due_breakdown(st, states_by_id.get(st['id']))
+        else:
+            continue
+        _due_breakdown(st, s)
     due_list.sort(key=lambda x: (-x['days_overdue'], (x['name'] or '').lower()))
     up_list.sort(key=lambda x: (x['days_until'], (x['name'] or '').lower()))
     return due_list, up_list
 
 
 def _due_breakdown(st, s):
-    """Display only (who is on the Due List does not change): splits what the student must pay into
-    This month rent + Old balance = Total to collect. Old balance = what is still owed for earlier months
-    (rent ledger); the rest of the amount due is this month's rent."""
-    due = float(st.get('due_amount') or 0)
-    old = 0.0
-    this_rent = None
-    if s is not None:
-        for b in s.get('buckets') or []:
-            if b.get('virtual'):
-                continue
-            left = max(round(b['cap'] - b['paid'], 2), 0.0)
-            if b.get('current'):
-                this_rent = left
-            elif b['kind'] in ('carry', 'prior'):
-                old += left
-    if st.get('old_only'):
-        # Only an old balance is due now; this month's rent comes on the next due day.
-        old = due
-        monthly = max(float(st.get('total_rent') or 0) - float(st.get('old_balance') or 0), 0)
-        this_rent = this_rent if this_rent is not None else monthly
-        st.update(due_old=round(old, 2), due_this=round(this_rent, 2), due_total=round(old + this_rent, 2),
-                  due_this_later=True)
-        return
-    old = min(round(old, 2), due)
-    st.update(due_old=old, due_this=round(due - old, 2), due_total=round(due, 2), due_this_later=False)
+    """This month rent + Old balance = Total to collect, plus the tags shown on the card:
+    "Old balance ₹X from <Month> added" and "₹X extra in <Month>"."""
+    st.update(due_this=s['due_this'], due_old=s['due_old'], due_this_later=s['due_this_later'],
+              due_total=round(s['due_this'] + s['due_old'], 2) if s['due_this_later'] else round(s['due_amount'], 2),
+              old_tags=[{'month': m, 'label': cycle_label(m), 'amount': a} for m, a in s.get('old_tags') or []],
+              extras=[{'month': m, 'label': cycle_label(m), 'amount': a} for m, a in s.get('extras') or []],
+              old_months=[{'label': b['label'], 'left': b['left']} for b in s.get('buckets') or []
+                          if not b['virtual'] and b['kind'] in ('carry', 'prior') and b['left'] > 0.005])
 
 
 def get_due_students(db):
@@ -2001,23 +1925,38 @@ def resolve_close_month(raw=None, today=None):
     return raw, (today if raw == this_key else prev_end)
 
 
+def _closing_months(st, s, cm):
+    """For Delete All Data closing month `cm`: (paid, unpaid {month: amount}) of the student's months up to cm."""
+    paid, unpaid = 0.0, {}
+    for b in s.get('buckets') or []:
+        if b['month'] > cm:
+            continue
+        paid += b['paid']
+        if not b['virtual'] and b['left'] > 0.005:
+            unpaid[b['month']] = b['left']
+    return round(paid, 2), unpaid
+
+
 def delete_all_preview(db, close_month=None):
     """What Delete All Data would do right now (for the chosen month)."""
     today = today_ist()
     cm, as_of = resolve_close_month(close_month, today)
     full, carry = [], []
-    for st, s in all_rent_states(db, today=as_of):
-        if parse_iso_date(st.get('date_of_join')) and parse_iso_date(st.get('date_of_join')) > as_of:
+    for st, s in all_rent_states(db):
+        joined = parse_iso_date(st.get('date_of_join'))
+        if joined and _mkey(joined) > cm:
             continue   # joins later: nothing to close yet
-        owed = s.get('owed_now', s['balance'])
+        paid, unpaid = _closing_months(st, s, cm)
+        owed = round(sum(unpaid.values()), 2)
         item = {'id': st['id'], 'name': st['name'], 'hostel': st['hostel'], 'room': room_label(st['room_number']),
-                'rent': float(st['total_rent'] or 0), 'paid': s['paid'], 'owed': owed,
-                'new_rent': float(st['total_rent'] or 0) + (0 if s['cycle_closed'] else owed) - (s['paid'] if s['cycle_closed'] else 0)}
+                'rent': float(st['total_rent'] or 0), 'paid': paid, 'owed': owed,
+                'new_rent': float(st['total_rent'] or 0),
+                'old_label': ', '.join(f'{cycle_label(m)} ₹{a:,.0f}' for m, a in unpaid.items())}
         (carry if owed > 0.005 else full).append(item)
     n = img = kept = 0
     for r in db.execute("SELECT proof_filename, payment_date, confirmed_at, submitted_at, rent_month, for_month_key "
                         "FROM payment_submissions WHERE status='CONFIRMED'").fetchall():
-        if _delete_all_removes(dict(r), cm, as_of):
+        if _delete_all_removes(dict(r), cm):
             n += 1
             img += 1 if r['proof_filename'] else 0
         else:
@@ -2034,7 +1973,7 @@ def delete_all_preview(db, close_month=None):
 
 
 STUDENT_SNAPSHOT_COLS = ('total_rent', 'amount_paid', 'balance', 'payment_date', 'payment_mode', 'cash_amount',
-                         'paid_to', 'receipt_filename', 'note', 'old_balance', 'last_carry')
+                         'paid_to', 'receipt_filename', 'note', 'old_balance', 'last_carry', 'old_dues')
 
 
 def _json_default(o):
@@ -2044,59 +1983,50 @@ def _json_default(o):
 
 
 def do_delete_all_data(db, admin_name, close_month=None):
-    """Runs Delete All Data for ONE month (see resolve_close_month). Closing LAST month on the 1st-7th works as if
-    it had been run on that month's last day: balances are worked out as of that day, and payments made AFTER it
-    stay in the app (they are this month's money, or they pay the carried old balance - which counts in the
-    closed month). Returns the summary dict."""
+    """Runs Delete All Data for ONE month (see resolve_close_month): every payment counted in that month or earlier
+    is removed (a copy is kept for Revert). Total Rent is NOT changed: the unpaid part of every closed month is kept
+    as the student's old balance (students.old_dues, tagged "Old balance ₹X from <Month>"). Returns the summary."""
     today = today_ist()
     cm, as_of = resolve_close_month(close_month, today)
-    # Save every payment's rent month first, so the backup (and the Profit page) know which month each is for.
-    persist_rent_tags(db, all_rent_states(db))
-    states = all_rent_states(db, today=as_of)
+    states = all_rent_states(db)
+    persist_rent_tags(db, states)          # every payment's month is saved first (the backup and Profit need it)
     snapshot = {'students': [], 'payments': [], 'history': [], 'dismissals': [],
                 'prev_cleared': get_setting(db, CLEARED_ON_KEY, ''),
-                'prev_closed_month': get_setting(db, CLOSED_MONTH_KEY, ''), 'closed_month': cm}
+                'prev_closed_month': get_setting(db, CLOSED_MONTH_KEY, ''), 'closed_month': cm, 'rule': 'month'}
     summary = {'full': 0, 'carried': 0, 'carry_total': 0.0, 'payments': 0, 'images': 0, 'history': 0,
                'closed_month': cm, 'kept_after': 0}
     now_iso = datetime.utcnow().isoformat()
+    later = set()
     for st, s in states:
         joined = parse_iso_date(st.get('date_of_join'))
-        if joined and joined > as_of:
+        if joined and _mkey(joined) > cm:
+            later.add(st['id'])
             continue
         before = {k: st.get(k) for k in STUDENT_SNAPSHOT_COLS}
-        rent = float(st['total_rent'] or 0)
-        old_tag = float(st.get('old_balance') or 0)
-        owed = round(s.get('owed_now', s['balance']), 2)
-        if s['cycle_closed']:
-            # Already closed by an earlier Delete All this rent month: what was paid since then is taken off
-            # the Total Rent (it paid the old balance), and whatever is still owed stays as the old balance.
-            paid = s['paid']
-            new_rent = round(rent - paid, 2)
-            new_tag = max(round(old_tag - paid, 2), 0)
-            new_carry = owed
-        else:
-            new_rent = round(rent + owed, 2)
-            new_tag = round(old_tag + owed, 2)
-            new_carry = owed
+        _paid, unpaid = _closing_months(st, s, cm)
+        dues = {m: a for m, a in student_old_dues(st).items() if m > cm}     # (never happens: kept just in case)
+        dues.update(unpaid)
+        owed = round(sum(unpaid.values()), 2)
         if owed > 0.005:
             summary['carried'] += 1
             summary['carry_total'] += owed
         else:
             summary['full'] += 1
-        db.execute('''UPDATE students SET total_rent=%s, old_balance=%s, last_carry=%s, amount_paid=0, balance=%s,
+        new_tag = round(sum(dues.values()), 2)
+        rent = float(st['total_rent'] or 0)
+        db.execute('''UPDATE students SET old_dues=%s, old_balance=%s, last_carry=0, amount_paid=0, balance=%s,
                       payment_date=NULL, payment_mode=NULL, cash_amount=NULL, paid_to=NULL, receipt_filename=NULL,
                       note='', updated_at=%s WHERE id=%s''',
-                   (new_rent, new_tag, new_carry, new_rent, now_iso, st['id']))
+                   (json.dumps(dues) if dues else None, new_tag, rent, now_iso, st['id']))
         snapshot['students'].append({'id': st['id'], 'name': st['name'], 'before': before,
-                                     'after_rent': new_rent, 'after_tag': new_tag, 'carried': owed})
-    later = {st['id'] for st, _ in states if parse_iso_date(st.get('date_of_join')) and parse_iso_date(st.get('date_of_join')) > as_of}
+                                     'after_rent': rent, 'after_tag': new_tag, 'carried': owed})
     to_delete = []
     for r in db.execute("SELECT * FROM payment_submissions WHERE status='CONFIRMED'").fetchall():
         p = dict(r)
         if p.get('student_id') in later:
             continue                       # students who join later keep their payments
-        if not _delete_all_removes(p, cm, as_of):
-            summary['kept_after'] += 1     # paid after the closed month ended, or marked for a later month: stays
+        if not _delete_all_removes(p, cm):
+            summary['kept_after'] += 1     # counted in a later month: stays
             continue
         snapshot['payments'].append(p)
         to_delete.append(p['id'])
@@ -2129,13 +2059,16 @@ def get_cleanups(db):
     out = []
     rows = db.execute('SELECT id, created_at, created_by, cleared_on, status, summary FROM data_cleanups ORDER BY id DESC').fetchall()
     latest_deleted = next((r['id'] for r in rows if r['status'] == 'DELETED'), None)
+    rule_from = get_setting(db, MONTH_RULE_FLAG, '')
     for r in rows:
         d = dict(r)
         try:
             d['summary'] = json.loads(d['summary'] or '{}')
         except ValueError:
             d['summary'] = {}
-        d['can_revert'] = d['status'] == 'DELETED' and d['id'] == latest_deleted
+        # A Delete All made with the OLD rent rule (before the month rule) cannot be put back any more.
+        d['old_rule'] = bool(rule_from) and (d['created_at'] or '') < rule_from
+        d['can_revert'] = d['status'] == 'DELETED' and d['id'] == latest_deleted and not d['old_rule']
         out.append(d)
     return out
 
@@ -2150,6 +2083,8 @@ def do_revert_cleanup(db, cleanup_id):
     if latest != cleanup_id:
         return False, 'Revert the most recent Delete All Data first.'
     snap = json.loads(row['snapshot'] or '{}')
+    if snap.get('rule') != 'month':
+        return False, 'This Delete All was made with the old rent rule, so it cannot be put back.'
     existing = {r['id'] for r in db.execute('SELECT id FROM students').fetchall()}
     now_iso = datetime.utcnow().isoformat()
     for s in snap.get('students', []):
@@ -2160,8 +2095,10 @@ def do_revert_cleanup(db, cleanup_id):
         # Undo only what the delete changed, so a rent edited afterwards is kept.
         rent = round(float(cur_row['total_rent'] or 0) - (float(s['after_rent']) - float(b.get('total_rent') or 0)), 2)
         note = cur_row['note'] or b.get('note') or ''
-        db.execute('''UPDATE students SET total_rent=%s, old_balance=%s, last_carry=%s, note=%s, updated_at=%s WHERE id=%s''',
-                   (rent, b.get('old_balance') or 0, b.get('last_carry') or 0, note, now_iso, s['id']))
+        db.execute('''UPDATE students SET total_rent=%s, old_balance=%s, last_carry=%s, old_dues=%s, note=%s,
+                      updated_at=%s WHERE id=%s''',
+                   (rent, b.get('old_balance') or 0, b.get('last_carry') or 0, b.get('old_dues'), note, now_iso,
+                    s['id']))
     pay_cols = None
     for p in snap.get('payments', []):
         p = dict(p)
@@ -2314,6 +2251,113 @@ def settle_confirmed_students():
         put_conn(conn)
 
 
+MONTH_RULE_FLAG = 'month_rule_v1'     # app_settings: when the FINAL (month) rule was switched on
+
+
+def _split_oldest_first(buckets, amount):
+    """[[month, amount], ...]: `amount` paid into the oldest months that are not fully paid (the rest stays in the
+    newest month). Changes the buckets' 'paid'."""
+    real = [b for b in buckets if not b['virtual']]
+    parts, left = [], round(amount, 2)
+    for b in real:
+        room = 0.0 if b['settled'] else round(b['cap'] - b['paid'], 2)
+        if room > 0.005 and left > 0.005:
+            t = min(room, left)
+            b['paid'] = round(b['paid'] + t, 2)
+            parts.append([b['month'], round(t, 2)])
+            left = round(left - t, 2)
+    if left > 0.005:
+        if real:
+            real[-1]['paid'] = round(real[-1]['paid'] + left, 2)
+            m = real[-1]['month']
+            for x in parts:
+                if x[0] == m:
+                    x[1] = round(x[1] + left, 2)
+                    break
+            else:
+                parts.append([m, left])
+        else:
+            parts.append([None, left])
+    return parts
+
+
+def migrate_month_rule():
+    """ONE TIME, when the FINAL (month) rule is switched on:
+      1. the old balance Delete All Data had added into Total Rent (last_carry) is taken back out of Total Rent and
+         kept as the student's old balance for the month that was closed (students.old_dues);
+      2. every confirmed payment that has no month yet gets one: the month the app counts it in (oldest unpaid
+         month first). A payment that paid two months is split into two payments (same date, mode and receipt)."""
+    conn = get_conn()
+    try:
+        db = DBWrapper(conn)
+        if get_setting(db, MONTH_RULE_FLAG, ''):
+            return
+        cleared = get_cleared_on(db)
+        cm = get_closed_month(db, cleared)
+        for r in db.execute('SELECT * FROM students').fetchall():
+            st = dict(r)
+            carry = float(st.get('last_carry') or 0)
+            rent_total = float(st.get('total_rent') or 0)
+            if cleared and cm and carry > 0.005:
+                carry = round(min(carry, rent_total), 2)
+                dues = student_old_dues(st)
+                dues[cm] = round(dues.get(cm, 0) + carry, 2)
+                db.execute('UPDATE students SET total_rent=%s, old_dues=%s, old_balance=%s, last_carry=0 WHERE id=%s',
+                           (round(rent_total - carry, 2), json.dumps(dues), round(sum(dues.values()), 2), st['id']))
+        db.commit()
+        today = today_ist()
+        pays = confirmed_payments(db)
+        now_iso = now_ist().isoformat()
+        for r in db.execute('SELECT * FROM students').fetchall():
+            st = dict(r)
+            plist = pays.get(st['id'], [])
+            todo = sorted([p for p in plist if not _valid_month_key(p.get('for_month_key'))],
+                          key=lambda p: (p['date'], p['id']))
+            if not todo:
+                continue
+            tagged = [p for p in plist if _valid_month_key(p.get('for_month_key'))]
+            _a, buckets, _c, _x = allocate_rent_ledger(st, tagged, None, cm, today)
+            for p in todo:
+                amt = round(float(p.get('amount') or 0), 2)
+                parts = _split_oldest_first(buckets, amt) if amt > 0 else [[None, amt]]
+                parts = [[m or _mkey(p['date']), a] for m, a in parts]
+                first_m, first_a = parts[0]
+                db.execute("UPDATE payment_submissions SET for_month_key=%s, for_month_by='app', for_month_at=%s, "
+                           'amount=%s WHERE id=%s', (first_m, now_iso, first_a, p['id']))
+                if len(parts) > 1:
+                    row = dict(db.execute('SELECT * FROM payment_submissions WHERE id=%s', (p['id'],)).fetchone())
+                    note = (row.get('note') or '').strip()
+                    split_note = (f"Split from one payment of ₹{amt:,.0f}: "
+                                  + ' + '.join(f'{cycle_label(m)} ₹{a:,.0f}' for m, a in parts))
+                    db.execute('UPDATE payment_submissions SET note=%s, cash_amount=%s WHERE id=%s',
+                               ((note + ' | ' if note else '') + split_note,
+                                _split_cash(row, first_a, amt), p['id']))
+                    for m, a in parts[1:]:
+                        cp = {k: v for k, v in row.items() if k != 'id'}
+                        cp.update(amount=a, for_month_key=m, for_month_by='app', for_month_at=now_iso,
+                                  note=(note + ' | ' if note else '') + split_note,
+                                  cash_amount=_split_cash(row, a, amt), rent_month=None, rent_parts=None)
+                        cols = list(cp.keys())
+                        db.execute(f"INSERT INTO payment_submissions ({','.join(cols)}) "
+                                   f"VALUES ({','.join(['%s'] * len(cols))})", [cp[c] for c in cols])
+        set_setting(db, MONTH_RULE_FLAG, now_iso)
+        db.commit()
+    except Exception:
+        conn.rollback()
+        app.logger.exception('Switching on the month rule failed')
+    finally:
+        put_conn(conn)
+
+
+def _split_cash(row, part, whole):
+    mode = row.get('payment_mode') or 'Online'
+    if mode == 'Cash':
+        return part
+    if mode == 'Online + Cash' and whole:
+        return round(float(row.get('cash_amount') or 0) * part / whole, 2)
+    return row.get('cash_amount')
+
+
 def startup_rent_sync():
     """Every start: recalculate every student's Paid / Balance with the current rules, so the dashboard cards
     (Total Paid, Balance Due) are right straight after an update. One batched query."""
@@ -2331,6 +2375,7 @@ init_db()
 seed_october_deleted_students()
 migrate_record_payments()
 settle_confirmed_students()
+migrate_month_rule()
 startup_rent_sync()
 
 
@@ -3319,33 +3364,49 @@ def due_list():
 
 def student_amounts(db, student_id):
     """What the pop-up shows: monthly rent, this month still to pay, old balance still to pay, total to collect.
-    Old balance = the balance Delete All Data moved into Total Rent (still unpaid part) + any earlier rent month
-    that is still unpaid. Only the Delete-All part can be typed over (the rest comes from unpaid months)."""
+    Old balance = every earlier month not fully paid + the old balances kept by Delete All Data. It can be typed
+    over: the difference is put on the kept old balance (it can not go below the unpaid earlier rent months)."""
     rows = all_rent_states(db, [student_id])
     if not rows:
         return None
     st, s = rows[0]
-    cleared = get_cleared_on(db)
-    rent_total = float(st.get('total_rent') or 0)
-    carry = min(max(float(st.get('last_carry') or 0), 0.0), rent_total) if cleared else 0.0
-    monthly = round(rent_total - carry, 2)
-    this_left = carry_left = carry_paid = prior_left = 0.0
-    for b in s.get('buckets') or []:
-        if b.get('virtual'):
-            continue
-        left = max(round(b['cap'] - b['paid'], 2), 0.0)
-        if b.get('current'):
-            this_left = left
-        elif b['kind'] == 'carry':
-            carry_left += left
-            carry_paid += b['paid']
-        elif b['kind'] == 'prior':
-            prior_left += left
-    return {'id': st['id'], 'name': st['name'], 'contact': st.get('contact') or '', 'monthly': monthly,
-            'this_left': round(this_left, 2), 'carry_left': round(carry_left, 2), 'carry_paid': round(carry_paid, 2),
-            'prior_left': round(prior_left, 2), 'old_left': round(carry_left + prior_left, 2),
-            'total': round(this_left + carry_left + prior_left, 2), 'old_editable': bool(cleared),
-            'hostel': st['hostel'], 'room': room_label(st['room_number'])}
+    this_left = s['due_this'] if not s['due_this_later'] else 0.0
+    carry_left = round(sum(b['left'] for b in s['buckets'] if b['kind'] == 'carry'), 2)
+    prior_left = round(sum(b['left'] for b in s['buckets'] if b['kind'] == 'prior' and not b['virtual']), 2)
+    return {'id': st['id'], 'name': st['name'], 'contact': st.get('contact') or '',
+            'monthly': round(float(st.get('total_rent') or 0), 2),
+            'this_left': round(this_left, 2), 'carry_left': carry_left, 'prior_left': prior_left,
+            'old_left': round(carry_left + prior_left, 2), 'total': round(this_left + carry_left + prior_left, 2),
+            'old_editable': True, 'hostel': st['hostel'], 'room': room_label(st['room_number']),
+            '_st': st, '_s': s}
+
+
+def set_old_balance(st, s, new_carry_left, closed_month=None):
+    """New students.old_dues so that the kept old balance still to pay = new_carry_left (the change goes on the
+    newest old-balance month; a new one goes on the month before the student's first rent month)."""
+    dues = student_old_dues(st)
+    carry = {b['month']: b for b in s['buckets'] if b['kind'] == 'carry'}
+    delta = round(new_carry_left - sum(b['left'] for b in carry.values()), 2)
+    if delta > 0.005:
+        if dues:
+            m = max(dues)
+        else:
+            real = [b['month'] for b in s['buckets'] if not b['virtual'] and b['kind'] != 'carry']
+            m = _prev_month_key(real[0]) if real else (closed_month or _prev_month_key(_mkey(today_ist())))
+        dues[m] = round(dues.get(m, 0) + delta, 2)
+    elif delta < -0.005:
+        take = -delta
+        for m in sorted(dues, reverse=True):
+            b = carry.get(m)
+            left = b['left'] if b else dues[m]
+            cut = min(left, take)
+            dues[m] = round(dues[m] - cut, 2)
+            take = round(take - cut, 2)
+            if dues[m] <= 0.005:
+                dues.pop(m)
+            if take <= 0.005:
+                break
+    return dues
 
 
 def last_changes_by_student(db, limit=600):
@@ -3378,6 +3439,8 @@ def student_quick_info(student_id):
     a = student_amounts(db, student_id)
     if not a:
         return jsonify({'error': 'Student not found.'}), 404
+    a.pop('_st', None)
+    a.pop('_s', None)
     a['person'] = acting_admin()
     last = last_changes_by_student(db).get(student_id)
     a['last_change'] = f'{last[0]} • {last[1]}' if last else ''
@@ -3409,25 +3472,18 @@ def student_quick_edit(student_id):
     monthly = _num(request.form.get('monthly_rent'))
     if monthly is None or monthly < 0:
         errors.append('Monthly rent must be 0 or more.')
-    old_raw = request.form.get('old_balance')
-    old = _num(old_raw) if a['old_editable'] else a['old_left']
+    old = _num(request.form.get('old_balance'))
     if old is None or old < 0:
         errors.append('Old balance must be 0 or more.')
-    elif a['old_editable'] and old < a['prior_left'] - 0.005:
+    elif old < a['prior_left'] - 0.005:
         errors.append(f"Old balance cannot be less than ₹{a['prior_left']:,.0f} (rent of earlier months not paid yet).")
     if errors:
         for e in errors:
             flash(e, 'error')
         return redirect(back)
-    sets, params = ['name=%s', 'contact=%s'], [name, contact]
-    if a['old_editable']:
-        new_carry = round((old - a['prior_left']) + a['carry_paid'], 2)     # unpaid part typed + part already paid
-        sets += ['total_rent=%s', 'old_balance=%s', 'last_carry=%s']
-        params += [round(monthly + new_carry, 2), new_carry, new_carry]
-    else:
-        sets += ['total_rent=%s']
-        params += [round(monthly, 2)]
-    sets.append('updated_at=%s')
+    dues = set_old_balance(a['_st'], a['_s'], round(old - a['prior_left'], 2), get_closed_month(db))
+    sets = ['name=%s', 'contact=%s', 'total_rent=%s', 'old_dues=%s', 'old_balance=%s', 'updated_at=%s']
+    params = [name, contact, round(monthly, 2), json.dumps(dues) if dues else None, round(sum(dues.values()), 2)]
     params += [datetime.utcnow().isoformat(), student_id]
     db.execute('UPDATE students SET ' + ', '.join(sets) + ' WHERE id=%s', params)
     db.commit()
@@ -3705,6 +3761,7 @@ def payments_submit():
         'paid_to': request.form.get('paid_to', '').strip(),
         'note': note,
         'due_month': request.form.get('due_month', '').strip(),
+        'due_month_custom': request.form.get('due_month_custom', '').strip(),
     }
 
     errors = []
@@ -3716,25 +3773,11 @@ def payments_submit():
     except (ValueError, TypeError):
         errors.append('Please enter a valid payment amount.')
         amount_val = None
-    # An earlier month is still unpaid: the student must say which month this payment is for, and can pay at
-    # most that month's due (no mixed payment: two months = two payments). Otherwise it is this month's rent.
-    asked_month_key = None
-    choice = payment_due_choice(student_dues_by_month(db, student))
-    if choice:
-        picked = _valid_month_key(entered['due_month'])
-        this = choice['this']
-        if picked and picked == choice['last']['month']:
-            limit, which, asked_month_key = choice['last']['due'], "last month's due (" + choice['last']['label'] + ')', picked
-        elif picked and this and picked == this['month']:
-            limit, which, asked_month_key = this['due'], "this month's due (" + this['label'] + ')', picked
-        else:
-            limit = which = None
-            errors.append("Please choose which month this payment is for: last month's due or this month's due.")
-        if limit is not None and amount_val is not None and amount_val > limit + 0.005:
-            errors.append(f'Amount is more than {which}: you can pay at most ₹{limit:,.0f} for it. '
-                          'To pay both months, send two separate payments.')
-    elif amount_val is not None and amount_val > student_due_amount(student):
-        errors.append('Amount paid cannot be greater than your current due.')
+    # Which month this payment is for: Last month / This month / Custom month (the admin can change it when he
+    # confirms). Paying more than the month's rent is allowed: the extra stays in that month.
+    ok_m, asked_month_key, err_m = month_choice_from_form(request.form, 'due_month')
+    if not ok_m:
+        errors.append(err_m)
 
     pay = parse_payment_fields(request.form, amount_val, errors)
     if not pay['payment_mode']:
@@ -3804,9 +3847,10 @@ def admin_payments():
 
 
 def attach_month_choice(p, state):
-    """Adds to a payment dict what the "Count this payment in" choice needs: opt (month_choices), the month to
-    pre-select, the student's own choice and the month / day of its date (for the "paid on .. counted in .." note)."""
-    opt = month_choices(state) if (p.get('student_id') and state is not None) else None
+    """Adds to a payment dict what the "Which month is this payment for?" choice needs: opt (month_choices), the
+    month to pre-select (the month already set, else the student's own choice, else his oldest unpaid month) and
+    the month / day of its date (for the "paid on .. counted in .." note)."""
+    opt = month_choices(state) if p.get('student_id') else month_choices(None)
     p['opt'] = opt
     d_ = _pay_date(p)
     p['date_key'] = _mkey(d_)
@@ -3815,18 +3859,9 @@ def attach_month_choice(p, state):
     fk = _valid_month_key(p.get('for_month_key'))
     p['asked_label'] = ''
     if asked:
-        when = ''
-        if opt and asked == opt['cur']:
-            when = 'this month - '
-        elif opt and asked < (opt['cur'] or _mkey(today_ist())):
-            when = 'last month - '
+        when = 'this month - ' if asked == opt['this'] else ('last month - ' if asked == opt['last'] else '')
         p['asked_label'] = when + cycle_label(asked)
-    if fk:
-        p['preselect'] = fk                      # already decided: keep it
-    elif asked and opt and asked in opt['allowed']:
-        p['preselect'] = asked                   # the student's choice
-    else:
-        p['preselect'] = 'auto'
+    p['preselect'] = fk or asked or opt['default']
     p['fk_label'] = cycle_label(fk) if fk else ''
     return p
 
@@ -3851,9 +3886,8 @@ def confirm_payment(payment_id):
     now = datetime.utcnow().isoformat()
     admin_name = acting_admin()
 
-    # "Count this payment in": a month the admin picked (NULL = automatic, oldest due first).
-    ok, for_key, err = check_month_choice(db, payment['student_id'], request.form.get('for_month'),
-                                          request.form.get('confirm_last'))
+    # Which month this payment is for (Last / This / Custom month): it counts only in that month.
+    ok, for_key, err = month_choice_from_form(request.form)
     if not ok:
         flash(err, 'error')
         return redirect(url_for('admin_payments'))
@@ -3869,8 +3903,7 @@ def confirm_payment(payment_id):
     db.commit()
     if payment['student_id']:
         sync_rent(db, [payment['student_id']])
-    flash(f"Payment of ₹{payment['amount']:,.0f} from {payment['name']} confirmed"
-          + (f" (counted in {cycle_label(for_key)})." if for_key else ' (counted automatically, oldest due first).'),
+    flash(f"Payment of ₹{payment['amount']:,.0f} from {payment['name']} confirmed (counted in {cycle_label(for_key)}).",
           'success')
     return redirect(url_for('admin_payments'))
 
@@ -3878,7 +3911,7 @@ def confirm_payment(payment_id):
 @app.route('/admin/payments/<int:payment_id>/set-month', methods=['POST'])
 @login_required
 def set_payment_month(payment_id):
-    """Moves ONE confirmed payment to a month (or back to automatic) after the fact."""
+    """Moves ONE confirmed payment to another month after the fact."""
     def back(sid=None):
         if request.form.get('back') == 'review':
             return redirect(url_for('payments_review'))
@@ -3892,7 +3925,7 @@ def set_payment_month(payment_id):
         flash('That payment was not found.', 'error')
         return back()
     p = dict(row)
-    ok, key, err = check_month_choice(db, p['student_id'], request.form.get('month'), request.form.get('confirm_last'))
+    ok, key, err = month_choice_from_form(request.form, 'month')
     if not ok:
         flash(err, 'error')
         return back(p['student_id'])
@@ -3901,8 +3934,7 @@ def set_payment_month(payment_id):
     db.commit()
     if p['student_id']:
         sync_rent(db, [p['student_id']])
-    flash(f"₹{float(p['amount'] or 0):,.0f} of {p['name']} now counts in {cycle_label(key)}." if key else
-          f"₹{float(p['amount'] or 0):,.0f} of {p['name']} is counted automatically again (oldest due first).", 'success')
+    flash(f"₹{float(p['amount'] or 0):,.0f} of {p['name']} now counts in {cycle_label(key)}.", 'success')
     return back(p['student_id'])
 
 
@@ -4401,16 +4433,16 @@ def edit_student(student_id):
         except (ValueError, TypeError):
             errors.append('Total rent must be a valid non-negative number.')
             total_rent = None
-        # The stored amount paid is never edited here; it is only used to keep rent >= paid.
+        # The stored amount paid is never edited here (paying more than the rent is allowed: it is extra).
         amount_paid = _num(student.get('amount_paid'))
-        if total_rent is not None and amount_paid > total_rent:
-            errors.append('Total rent cannot be less than the amount already paid.')
 
         date_of_join = _form_date(request.form.get('date_of_join'), 'Date of join', errors)
-        old_balance = _num(request.form.get('old_balance'), student.get('old_balance') or 0)
+        _st0, s0 = all_rent_states(db, [student_id])[0]
+        carry_left = round(sum(b['left'] for b in s0['buckets'] if b['kind'] == 'carry'), 2)
+        old_balance = _num(request.form.get('old_balance'), carry_left)
         if old_balance is None or old_balance < 0:
-            errors.append('Old balance tag must be 0 or more.')
-            old_balance = 0
+            errors.append('Old balance must be 0 or more.')
+            old_balance = carry_left
 
         adjusting = 1 if request.form.get('adjusting') == '1' else 0
         if not errors and room_number and sharing:
@@ -4427,27 +4459,31 @@ def edit_student(student_id):
             merged = dict(student)
             merged.update(request.form)
             merged['adjusting'] = adjusting
-            merged['old_balance'] = old_balance   # the form value is text; the template needs a number
-            return render_template('edit_student.html', student=merged)
+            return render_template('edit_student.html', student=merged, carry_left=old_balance)
 
-        balance = round(total_rent - amount_paid, 2)
+        balance = max(round(total_rent - amount_paid, 2), 0)
+        dues = student_old_dues(student)
+        if abs(old_balance - carry_left) > 0.005:
+            dues = set_old_balance(student, s0, old_balance, get_closed_month(db))
         now = datetime.utcnow().isoformat()
 
         # Only these columns are written. Payment fields, photo, receipt, note and due date stay untouched.
         db.execute('''
             UPDATE students
             SET hostel=%s, room_number=%s, sharing=%s, name=%s, contact=%s, total_rent=%s, balance=%s,
-                date_of_join=%s, old_balance=%s, updated_at=%s, adjusting=%s
+                date_of_join=%s, old_balance=%s, old_dues=%s, updated_at=%s, adjusting=%s
             WHERE id=%s
         ''', (hostel, room_number, sharing, name, clean_contact, total_rent, balance, date_of_join,
-              round(old_balance, 2), now, adjusting, student_id))
+              round(sum(dues.values()), 2), json.dumps(dues) if dues else None, now, adjusting, student_id))
         db.commit()
         sync_rent(db, [student_id])   # a new rent or joined date can change the current rent month
 
         flash(f'✔ Saved. {name} was updated successfully.', 'success')
         return redirect(url_for('edit_student', student_id=student_id, **({'from': 'due'} if request.args.get('from') == 'due' else {})))   # stay on this page
 
-    return render_template('edit_student.html', student=student)
+    _st0, s0 = all_rent_states(db, [student_id])[0]
+    return render_template('edit_student.html', student=student,
+                           carry_left=round(sum(b['left'] for b in s0['buckets'] if b['kind'] == 'carry'), 2))
 
 
 @app.route('/admin/students/<int:student_id>/delete', methods=['POST'])
@@ -4754,8 +4790,11 @@ def student_payment_details(student_id):
                      'mode': p.get('payment_mode'), 'paid_to': p.get('paid_to'), 'cash': p.get('cash_amount'),
                      'proof': p.get('proof_filename'), 'note': p.get('note') or '', 'counted': p['id'] in counted_ids,
                      'name': st['name']})
+    opt = month_choices(state)
+    dflt = next((b for b in state['buckets'] if b['month'] == opt['default'] and not b['virtual']), None)
+    prefill = dflt['left'] if dflt and dflt['left'] > 0 else float(st.get('total_rent') or 0)
     return render_template('student_payment_details.html', st=st, subs=subs, confirmed=state['paid'],
-                           state=state, pays=pays, opt=month_choices(state),
+                           state=state, pays=pays, opt=opt, prefill=prefill,
                            remaining=max(round((st['total_rent'] or 0) - (st['amount_paid'] or 0), 2), 0),
                            today_iso=today_ist().isoformat())
 
@@ -4764,7 +4803,7 @@ def student_payment_details(student_id):
 @login_required
 def admin_record_payment(student_id):
     """Admin marks rent as paid (full or part) in one step. It is saved as a CONFIRMED payment and counts for the
-    student's current rent month (money paid before his due day counts for the previous month)."""
+    month chosen on the form (Last month / This month / Custom month)."""
     back = redirect(url_for('student_payment_details', student_id=student_id))
     if not validate_csrf(request.form.get('csrf_token')):
         flash('Security check failed. Please try again.', 'error')
@@ -4776,7 +4815,7 @@ def admin_record_payment(student_id):
     errors, v = _parse_payment_edit(request.form)
     for_key = None
     if not errors:
-        ok, for_key, err = check_month_choice(db, student_id, v['for_month'], request.form.get('confirm_last'))
+        ok, for_key, err = month_choice_from_form(request.form)
         if not ok:
             errors.append(err)
     if errors:
@@ -4794,11 +4833,10 @@ def admin_record_payment(student_id):
     ''', (student_id, st['hostel'], st['room_number'], st['name'], st['contact'], v['amount'],
           student_rent_label(db, dict(st)), 'Recorded by admin', now, now, admin_name,
           v['mode'], v['cash'], v['paid_to'], v['date'].isoformat(),
-          for_key, admin_name if for_key else None, now_ist().isoformat() if for_key else None))
+          for_key, admin_name, now_ist().isoformat()))
     db.commit()
     sync_rent(db, [student_id])
-    flash(f"₹{v['amount']:,.0f} recorded for {st['name']}" + (f" (counted in {cycle_label(for_key)})." if for_key else '.'),
-          'success')
+    flash(f"₹{v['amount']:,.0f} recorded for {st['name']} (counted in {cycle_label(for_key)}).", 'success')
     return back
 
 
@@ -5342,11 +5380,8 @@ def _parse_payment_edit(form):
         if cash is None or cash <= 0 or (amount and cash >= amount):
             errors.append('For Online + Cash, enter the cash part (more than 0 and less than the amount).')
     paid_to = (form.get('paid_to') or '').strip()[:80]
-    # "Count this payment in": 'auto' (oldest due first) or an explicit 'YYYY-MM' (checked against the student by
-    # check_month_choice in the route).
-    for_month = (form.get('for_month') or 'auto').strip()
-    if for_month != 'auto' and not _valid_month_key(for_month):
-        errors.append('Choose the month this payment counts in.')
+    # Which month the payment is for: read by month_choice_from_form in the route.
+    for_month = (form.get('for_month') or '').strip()
     return errors, {'amount': amount, 'date': pdate, 'mode': mode, 'cash': cash, 'paid_to': paid_to,
                     'for_month': for_month}
 
@@ -5373,8 +5408,7 @@ def edit_payment(kind, ref_id):
         errors, v = _parse_payment_edit(request.form)
         for_key = ev['for_month_key']
         if not errors and 'for_month' in request.form:      # no choice shown (no student): leave it as it is
-            ok, for_key, err = check_month_choice(db, ev['student_id'], v['for_month'], request.form.get('confirm_last'),
-                                                  keep=ev['for_month_key'])
+            ok, for_key, err = month_choice_from_form(request.form, keep=ev['for_month_key'])
             if not ok:
                 errors.append(err)
         if errors:
@@ -5392,12 +5426,12 @@ def edit_payment(kind, ref_id):
             sync_rent(db, [ev['student_id']])
         flash(f"Payment of {ev['name']} updated.", 'success')
         return _after_payment_redirect(request.form, ev['student_id'])
-    opt = None
+    opt = month_choices(None)
     if ev['student_id']:
         try:
             opt = month_choices(all_rent_states(db, [ev['student_id']])[0][1])
         except IndexError:
-            opt = None
+            pass
     return render_template('edit_payment.html', ev=ev, today_iso=today_ist().isoformat(), opt=opt,
                            fk_label=cycle_label(ev['for_month_key']) if ev['for_month_key'] else '',
                            back_student=request.args.get('student', type=int) or ev['student_id'])

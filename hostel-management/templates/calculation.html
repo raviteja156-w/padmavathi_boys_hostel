@@ -25,7 +25,7 @@
     {% if c.card == 'rent' %}
       Add up the <b>monthly rent of every student who is in the app now</b>. Deleted students are not included.
     {% elif c.card == 'paid' %}
-      Add up what every student paid for his <b>current rent month</b> (from his due day, the day of his joined date). Money paid before the due day belongs to the previous month. Payments still waiting for confirmation are <b>not</b> counted.
+      Add up what every student paid for his <b>current rent month</b> (from his due day, the day of his joined date). Each payment counts in the month chosen for it (Last / This / Custom month). Payments still waiting for confirmation are <b>not</b> counted.
     {% elif c.card == 'due' %}
       For every student: <b>total rent − paid for his current rent month</b> (never below ₹0). Then add up what is left.
     {% elif c.card == 'students' %}

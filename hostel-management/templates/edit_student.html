@@ -58,14 +58,14 @@
     </div>
 
     <div>
-      <label class="form-label"><i class="fa-solid fa-indian-rupee-sign mr-1.5 text-primary"></i>Total Rent</label>
+      <label class="form-label"><i class="fa-solid fa-indian-rupee-sign mr-1.5 text-primary"></i>Monthly Rent</label>
       <input type="number" name="total_rent" id="total_rent" required min="0" step="any" value="{{ student.total_rent }}" class="form-input">
     </div>
 
     <div>
-      <label class="form-label"><i class="fa-solid fa-tag mr-1.5 text-violet-600"></i>Old balance tag (₹)</label>
-      <input type="number" name="old_balance" min="0" step="any" value="{{ (student.old_balance or 0)|round(2) }}" class="form-input">
-      <p class="text-xs text-slate-400 mt-1">Delete All Data adds a student's unpaid balance to the Total Rent and shows it here as a tag. After you change the Total Rent back to normal, set this to 0 to remove the tag.</p>
+      <label class="form-label"><i class="fa-solid fa-tag mr-1.5 text-violet-600"></i>Old balance still to collect (₹)</label>
+      <input type="number" name="old_balance" min="0" step="any" value="{{ '%g'|format((carry_left or 0)|round(2)) }}" class="form-input">
+      <p class="text-xs text-slate-400 mt-1">The unpaid balance Delete All Data kept for this student (it is not added to the rent). It is added to the Total to collect on the Due List. Set 0 to remove it.</p>
     </div>
 
     <div>
