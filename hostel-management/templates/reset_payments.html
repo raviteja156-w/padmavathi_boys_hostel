@@ -22,11 +22,10 @@
       <a href="{{ url_for('reset_payments', month=p.prev_key) }}" class="text-center py-3 rounded-xl font-bold text-sm {{ 'bg-primary text-white' if p.close_month == p.prev_key else 'bg-white border border-slate-200 text-slate-600' }}">Last month<br><span class="text-xs font-semibold">{{ p.prev_label }}</span></a>
       <a href="{{ url_for('reset_payments', month=p.this_key) }}" class="text-center py-3 rounded-xl font-bold text-sm {{ 'bg-primary text-white' if p.close_month == p.this_key else 'bg-white border border-slate-200 text-slate-600' }}">This month<br><span class="text-xs font-semibold">{{ p.this_label }}</span></a>
     </div>
-    <p class="text-xs text-slate-500 mt-2 leading-relaxed">You are closing <b>{{ p.close_label }}</b>. Balances are worked out <b>as on {{ p.as_of|pretty_date }}</b>.
-      {% if p.close_month == p.prev_key %}This is the same as having run it on the last day of {{ p.prev_label }}: payments made <b>after</b> that day ({{ p.kept_after }} now) are <b>kept</b> and count for the new month — except money that pays an old balance, which still counts in {{ p.prev_label }}.{% endif %}
-      Students who owe {{ p.close_label }} keep that balance as an <b>old balance</b>; when they pay it, it is counted in {{ p.close_label }}, never in the next month.
-      Payments the admin <b>marked for a later month</b> (for example dated 28 {{ p.close_label[:3] }} but marked for the next month) are <b>kept</b>, whatever their date;
-      payments marked for {{ p.close_label }} or earlier are closed with it.</p>
+    <p class="text-xs text-slate-500 mt-2 leading-relaxed">You are closing <b>{{ p.close_label }}</b>. Every payment counted in {{ p.close_label }} or earlier is removed;
+      payments counted in a later month ({{ p.kept_after }} now) are <b>kept</b>, whatever their date.
+      Students who did not fully pay {{ p.close_label }} (or earlier) keep the unpaid amount as an <b>old balance</b> for that month. The <b>Total Rent is not changed</b>.
+      When they pay it, mark the payment for that month.</p>
   </div>
 
   <!-- What will happen -->
@@ -34,8 +33,8 @@
     <p class="font-bold text-slate-800"><i class="fa-solid fa-list-check mr-1 text-danger"></i> What happens</p>
     <ul class="mt-3 text-sm text-slate-700 space-y-2">
       <li><i class="fa-solid fa-circle-check text-success mr-2"></i><b>{{ p.full|length }}</b> student(s) paid completely: their payment details are deleted.</li>
-      <li><i class="fa-solid fa-tag text-violet-600 mr-2"></i><b>{{ p.carry|length }}</b> student(s) have a balance (₹{{ money.format(p.carry_total) }} in total): their payment details are deleted, the
-        <b>balance is added to their Total Rent</b> and an <b>Old balance</b> tag is shown on them. They stay in the Due List for that old balance.</li>
+      <li><i class="fa-solid fa-tag text-violet-600 mr-2"></i><b>{{ p.carry|length }}</b> student(s) have a balance (₹{{ money.format(p.carry_total) }} in total): their payment details are deleted and the
+        unpaid amount is kept as an <b>Old balance</b> (tag "Old balance ₹X from {{ p.close_label }} added"). Their Total Rent stays the same; the Due List adds the old balance to the <b>Total to collect</b>.</li>
       <li><i class="fa-solid fa-trash-can text-slate-400 mr-2"></i>Deleted: amount paid, payment date, payment mode, cash amount, paid to, receipt images and notes
         &mdash; {{ p.payments }} payment record(s), {{ p.images }} image(s){% if p.history %}, {{ p.history }} old monthly record(s){% endif %}.</li>
       <li><i class="fa-solid fa-lock text-slate-400 mr-2"></i>Kept: name, contact, hostel, room, sharing, total rent, joined date, photo{% if p.pending %}, and the {{ p.pending }} payment(s) still waiting for your confirmation{% endif %}. Deleted students, guests and expenditure are not touched.</li>
@@ -44,12 +43,12 @@
 
     {% if p.carry %}
     <details class="mt-4">
-      <summary class="text-sm font-semibold text-primary cursor-pointer">See the {{ p.carry|length }} student(s) whose balance moves into Total Rent</summary>
+      <summary class="text-sm font-semibold text-primary cursor-pointer">See the {{ p.carry|length }} student(s) who keep an old balance</summary>
       <div class="mt-2 divide-y divide-slate-100 text-sm">
         {% for c in p.carry %}
         <div class="flex justify-between gap-3 py-2">
           <div class="min-w-0"><div class="font-semibold text-slate-800 truncate">{{ c.name }}</div><div class="text-[11px] text-slate-400">{{ c.hostel }} &bull; {{ c.room }}</div></div>
-          <div class="text-right shrink-0"><div class="text-violet-700 font-bold">+₹{{ money.format(c.owed) }}</div><div class="text-[11px] text-slate-500">Rent ₹{{ money.format(c.rent) }} → ₹{{ money.format(c.new_rent) }}</div></div>
+          <div class="text-right shrink-0"><div class="text-violet-700 font-bold">+₹{{ money.format(c.owed) }}</div><div class="text-[11px] text-slate-500">{{ c.old_label }} &bull; rent stays ₹{{ money.format(c.rent) }}</div></div>
         </div>
         {% endfor %}
       </div>
@@ -82,7 +81,7 @@
         <div class="min-w-0">
           <div class="font-bold text-slate-800">{{ c.created_at[:10]|pretty_date }} <span class="text-xs font-normal text-slate-400">{{ c.created_at[11:16] }}{% if c.created_by %} &bull; by {{ c.created_by }}{% endif %}</span></div>
           <div class="text-xs text-slate-500 mt-1">
-            {{ c.summary.full or 0 }} fully paid cleared &bull; {{ c.summary.carried or 0 }} balance(s) moved to rent (₹{{ money.format(c.summary.carry_total or 0) }})
+            {{ c.summary.full or 0 }} fully paid cleared &bull; {{ c.summary.carried or 0 }} old balance(s) kept (₹{{ money.format(c.summary.carry_total or 0) }})
             &bull; {{ c.summary.payments or 0 }} payment record(s), {{ c.summary.images or 0 }} image(s)
           </div>
         </div>
@@ -99,6 +98,8 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn-outline w-full py-2.5 text-sm"><i class="fa-solid fa-rotate-left mr-1"></i> Revert</button>
         </form>
+        {% elif c.old_rule %}
+        <p class="text-[11px] text-slate-400 self-center">Made with the old rent rule: it can not be reverted any more.</p>
         {% else %}
         <p class="text-[11px] text-slate-400 self-center">Revert the newer delete first to revert this one.</p>
         {% endif %}

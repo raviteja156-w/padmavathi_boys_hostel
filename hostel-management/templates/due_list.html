@@ -33,8 +33,14 @@
       {% if s.old_only %}
       <p class="text-[11px] font-semibold mt-1 text-violet-700"><i class="fa-solid fa-tag mr-1"></i>Old balance only{% if s.next_due %} &bull; next rent due {{ s.next_due|pretty_date }}{% endif %}</p>
       {% endif %}
-      {% if s.old_balance and s.old_balance > 0 %}
-      <span class="inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700"><i class="fa-solid fa-tag mr-1"></i>Old balance ₹{{ '{:,.0f}'.format(s.old_balance) }} added to rent</span>
+      {% for t in s.old_tags or [] %}
+      <span class="inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700"><i class="fa-solid fa-tag mr-1"></i>Old balance ₹{{ '{:,.0f}'.format(t.amount) }} from {{ t.label }} added</span>
+      {% endfor %}
+      {% for x in s.extras or [] %}
+      <span class="inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700"><i class="fa-solid fa-plus mr-1"></i>₹{{ '{:,.0f}'.format(x.amount) }} extra in {{ x.label }}</span>
+      {% endfor %}
+      {% if s.old_months %}
+      <p class="text-[11px] text-slate-500 mt-1">Not paid: {% for m in s.old_months %}<b>{{ m.label }}</b> ₹{{ '{:,.0f}'.format(m.left) }}{{ ', ' if not loop.last }}{% endfor %}</p>
       {% endif %}
     </div>
     {% if s.contact %}
@@ -79,7 +85,7 @@
     <div class="min-w-0">
       <h1 class="text-2xl font-bold">Due List</h1>
       <p class="text-slate-500 text-sm">
-        Today is {{ today|pretty_date }}. Rent is due on the day of each student's <b>joined date</b>, every month. Money paid before the due day counts for the previous month.
+        Today is {{ today|pretty_date }}. Rent is due on the day of each student's <b>joined date</b>, every month. Each payment counts in the month chosen when it is paid (Last month / This month / Custom month).
       </p>
     </div>
   </div>

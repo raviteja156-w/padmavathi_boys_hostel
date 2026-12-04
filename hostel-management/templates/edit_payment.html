@@ -40,7 +40,7 @@
       <input type="text" name="paid_to" maxlength="80" value="{{ ev.paid_to or '' }}" class="form-input w-full mt-1"></label>
 
     {% import '_month_choice.html' as mc %}
-    {{ mc.count_in(opt, ev.for_month_key or 'auto', date_input='epDate', keep_key=ev.for_month_key, keep_label=fk_label) }}
+    {{ mc.count_in(opt, ev.for_month_key or None, date_input='epDate') }}
 
     <button type="submit" class="btn-primary w-full py-3"><i class="fa-solid fa-floppy-disk mr-1"></i> Save payment</button>
   </form>

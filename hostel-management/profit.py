@@ -66,8 +66,12 @@ def collect_payments(db, ctx, fresh=False):
 
 
 def payment_parts(p, pay_date):
-    """[(month, amount), ...] = which month(s) a payment is FOR. Falls back to the payment-date month."""
+    """[(month, amount), ...] = which month(s) a payment is FOR: the month chosen for it (for_month_key), else the
+    month(s) saved by the app (rent_parts), else the payment-date month."""
     amt = float(p.get('amount') or 0)
+    fk = (p.get('for_month_key') or '').strip() if isinstance(p.get('for_month_key'), str) else ''
+    if len(fk) == 7 and fk[4] == '-' and fk[:4].isdigit() and fk[5:].isdigit() and '01' <= fk[5:] <= '12':
+        return [(fk, amt)] if amt > 0 else []
     raw = p.get('rent_parts')
     if raw:
         try:

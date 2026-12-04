@@ -1,4 +1,4 @@
-"""Test harness for the "which month is a payment for" feature.
+"""Test harness for the rent rules (THE FINAL RULE: due dates from the joined date, one chosen month per payment).
 
 The repo has no test database, so the REAL app.py / profit.py are executed against SQLite through a tiny
 psycopg2-like shim (%s -> ?, SERIAL -> AUTOINCREMENT, ALTER ... IF NOT EXISTS tolerated). The real init_db()
@@ -104,7 +104,7 @@ STATE = {'conn': None, 'today': date(2026, 12, 2)}
 
 def load_app(name, overrides=None):
     src = open(os.path.join(APP_DIR, 'app.py'), encoding='utf-8').read()
-    for fn in ('init_db', 'seed_october_deleted_students', 'migrate_record_payments', 'settle_confirmed_students',
+    for fn in ('init_db', 'seed_october_deleted_students', 'migrate_record_payments', 'settle_confirmed_students', 'migrate_month_rule',
                'startup_rent_sync'):
         src = re.sub(r'(?m)^%s\(\)\s*$' % fn, 'pass', src)
     mod = types.ModuleType(name)
@@ -226,373 +226,255 @@ def parts_ok(db):
     return bad
 
 
-# ================================================================ MAIN SCENARIO (tests a-e, g)
-def main_scenario():
-    mod = load_app('app_new')
+# ================================================================ THE FINAL RULE (month based)
+def due_row(mod, db, name):
+    due, up = mod.get_due_and_upcoming(db)
+    d = [x for x in due if x['name'] == name]
+    u = [x for x in up if x['name'] == name]
+    return (d[0] if d else None), (u[0] if u else None)
+
+
+def state_of(mod, db, sid):
+    return mod.all_rent_states(db, [sid])[0][1]
+
+
+def rule_scenario():
+    section('Final rule: due dates only from the joined date, one month per payment')
+    mod = load_app('app_rule')
     db = new_db(mod)
-    STATE['today'] = date(2026, 12, 2)
-    A = add_student(db, 'Arun', '2026-10-01', room=1)
-    B = add_student(db, 'Bala', '2026-09-01', room=2)
-    C = add_student(db, 'Chandu', '2026-10-01', room=3)
-    E = add_student(db, 'Eswar', '2026-11-10', room=4)
-    F = add_student(db, 'Faheem', '2026-11-20', room=5)
-    add_pay(db, A, 5000, '2026-10-01')
-    for d in ('2026-09-01', '2026-10-01', '2026-11-02'):
-        add_pay(db, B, 5000, d)
-    add_pay(db, C, 5000, '2026-10-01')
-    c_nov3 = add_pay(db, C, 5000, '2026-11-03')
-    add_pay(db, E, 5000, '2026-11-10')
+    STATE['today'] = date(2026, 12, 4)
+    y = add_student(db, 'Yash', '2026-12-13', rent=6000, room=1)
     mod.sync_rent(db)
-    client = mod.app.test_client()
-
-    # ---------------------------------------------------------------- (a)
-    section('a) student chooses last month; amount over the last-month due is rejected')
-    dues = mod.student_dues_by_month(db, student(db, A))
-    check('Arun dues: November (prior) 5000 then December 5000',
-          [(d['month'], d['kind'], d['due']) for d in dues] == [('2026-11', 'prior', 5000.0), ('2026-12', 'cycle', 5000.0)], dues)
-    login(client, student_id=A)
-    page = client.get('/add-student?record_payment=1').get_data(as_text=True)
-    check('form shows the month choice', "Last month's due" in page and 'November 2026' in page and "This month's due" in page)
-    n0 = db.execute('SELECT COUNT(*) AS n FROM payment_submissions').fetchone()['n']
-    base = {'csrf_token': 'tok', 'payment_mode': 'Cash', 'payment_date': '2026-12-02'}
-    html = client.post('/payments/submit', data=dict(base, amount_paid='6000', due_month='2026-11')).get_data(as_text=True)
-    check('6000 for last month (due 5000) rejected with a clear error', r'at most \u20b95,000' in html and 'two separate payments' in html)
-    html = client.post('/payments/submit', data=dict(base, amount_paid='1000')).get_data(as_text=True)
-    check('no month chosen -> rejected', 'choose which month this payment is for' in html)
-    check('nothing saved by the rejected tries', db.execute('SELECT COUNT(*) AS n FROM payment_submissions').fetchone()['n'] == n0)
-    client.post('/payments/submit', data=dict(base, amount_paid='3000', due_month='2026-11'))
-    fl = flashes(client)
-    row = dict(db.execute('SELECT * FROM payment_submissions ORDER BY id DESC LIMIT 1').fetchone())
-    check('3000 for last month accepted: PENDING with asked_month_key=2026-11',
-          row['status'] == 'PENDING' and row['asked_month_key'] == '2026-11' and row['for_month_key'] is None, (row['status'], row['asked_month_key'], fl))
-    a_pending = row['id']
-    # a student with nothing earlier unpaid: no choice, old validation, asked_month_key stays NULL
-    login(client, student_id=F)
-    page = client.get('/add-student?record_payment=1').get_data(as_text=True)
-    check('no earlier due -> no month choice shown', "Last month's due" not in page)
-    html = client.post('/payments/submit', data=dict(base, amount_paid='6000')).get_data(as_text=True)
-    check('no choice: the old rule still applies (more than the due is rejected)', 'cannot be greater than your current due' in html)
-    client.post('/payments/submit', data=dict(base, amount_paid='500'))
-    row = dict(db.execute('SELECT * FROM payment_submissions ORDER BY id DESC LIMIT 1').fetchone())
-    check('payment without a choice saved with asked_month_key NULL', row['student_id'] == F and row['asked_month_key'] is None, row)
-    if row['student_id'] == F:
-        db.execute('DELETE FROM payment_submissions WHERE id=%s', (row['id'],))
-        db.commit()
-    login(client)
-    page = client.get('/admin/payments').get_data(as_text=True)
-    check('admin sees "Student says: last month - November 2026" and the choice pre-selected',
-          'Student says: last month - November 2026' in page and re.search(r'value="2026-11"[^>]*checked', page) is not None)
-
-    # ---------------------------------------------------------------- (b)
-    section('b) admin confirms a 2 Dec payment as LAST month')
-    b_pend = add_pay(db, B, 2000, '2026-12-02', status='PENDING')
+    d, u = due_row(mod, db, 'Yash')
+    check('Joined 13 Dec: not in the Due List on 4 Dec', d is None and u is None)
+    STATE['today'] = date(2026, 12, 12)
+    d, u = due_row(mod, db, 'Yash')
+    check('12 Dec: in Tomorrow\'s list (first due date = joined date 13 Dec)', d is None and u and u['due_amount'] == 6000, u)
+    STATE['today'] = date(2026, 12, 13)
+    d, u = due_row(mod, db, 'Yash')
+    s = state_of(mod, db, y)
+    check('13 Dec: in the Due List for December rent ₹6,000 (due today)',
+          d and d['due_amount'] == 6000 and d['days_overdue'] == 0 and s['cur_key'] == '2026-12', d and d['due_amount'])
+    check('Next due date 13 Jan', s['next_due'] == date(2027, 1, 13))
+    STATE['today'] = date(2026, 12, 20)
+    d, _ = due_row(mod, db, 'Yash')
+    check('20 Dec, still unpaid: 7 days overdue, still ₹6,000', d and d['days_overdue'] == 7 and d['due_amount'] == 6000)
+    p1 = add_pay(db, y, 8000, '2026-11-30', fk='2026-12')      # date is only for reference
     mod.sync_rent(db)
-    stats0 = mod.get_stats(db)
-    nov0, dec0 = profit_month(mod, db, '2026-11')['rent_total'], profit_month(mod, db, '2026-12')['rent_total']
-    login(client)
-    client.post(f'/admin/payments/{b_pend}/confirm', data={'csrf_token': 'tok', 'for_month': '2026-11'})
-    fl = flashes(client)
-    p = pay(db, b_pend)
-    check('confirmed with for_month_key=2026-11, by the person using the app (Teja)', p['status'] == 'CONFIRMED' and p['for_month_key'] == '2026-11'
-          and p['for_month_by'] == 'Teja' and p['for_month_at'], (p['status'], p['for_month_key'], fl))
-    check('rent_parts = all 2000 in November', json.loads(p['rent_parts']) == [['2026-11', 2000.0, 'prior']], p['rent_parts'])
-    nov1, dec1 = profit_month(mod, db, '2026-11')['rent_total'], profit_month(mod, db, '2026-12')['rent_total']
-    check('Profit: November +2000, December unchanged', nov1 == nov0 + 2000 and dec1 == dec0, (nov0, nov1, dec0, dec1))
-    d_nov = profit_detail(mod, db, '2026-11')
-    check('Profit November shows the payment with MARKED BY ADMIN', any(x['amount'] == 2000 and x['marked'] for x in student_lines(d_nov, 'Bala')))
-    stats1 = mod.get_stats(db)
-    check('dashboard: Bala Paid for December stays 0', student(db, B)['amount_paid'] == 0, student(db, B)['amount_paid'])
-    check('dashboard Total Paid unchanged', stats1['total_paid'] == stats0['total_paid'], (stats0['total_paid'], stats1['total_paid']))
-    future = add_pay(db, B, 100, '2026-12-02', status='PENDING')
-    client.post(f'/admin/payments/{future}/confirm', data={'csrf_token': 'tok', 'for_month': '2027-01'})
-    check('a future month is refused', pay(db, future)['status'] == 'PENDING' and any('never a future month' in m for m in flashes(client)))
-    db.execute('DELETE FROM payment_submissions WHERE id=%s', (future,))
+    d, _ = due_row(mod, db, 'Yash')
+    s = state_of(mod, db, y)
+    check('₹8,000 marked for December (dated 30 Nov): December paid, off the Due List', d is None, d)
+    check('The extra ₹2,000 stays in December ("₹2,000 extra in December")', s['extras'] == [('2026-12', 2000.0)], s['extras'])
+    check('Student row: Paid 8,000 / Balance 0 for December',
+          student(db, y)['amount_paid'] == 8000 and student(db, y)['balance'] == 0)
+    STATE['today'] = date(2027, 1, 13)
+    mod.sync_rent(db)
+    d, _ = due_row(mod, db, 'Yash')
+    check('13 Jan: January rent ₹6,000 is due (the December extra is NOT used for January)',
+          d and d['due_amount'] == 6000 and d['due_this'] == 6000 and d['due_old'] == 0, d and d['due_amount'])
+    check('Total Rent never changes (still 6,000)', student(db, y)['total_rent'] == 6000)
+    rep = profit_detail(mod, db, '2026-12')
+    lines = student_lines(rep, 'Yash')
+    check('Profit / Loss: the ₹8,000 counts in December (not November, the date month)',
+          sum(x['amount'] for x in lines) == 8000, lines)
+    check('...and nothing of it in November', not student_lines(profit_detail(mod, db, '2026-11'), 'Yash'))
+
+    section('Old balance: unpaid earlier month + this month = total to collect')
+    STATE['today'] = date(2026, 12, 4)
+    r = add_student(db, 'Ravi', '2026-11-01', rent=6000, room=2)
+    add_pay(db, r, 2000, '2026-11-01', fk='2026-11')
+    mod.sync_rent(db)
+    d, _ = due_row(mod, db, 'Ravi')
+    check('Ravi: this month rent 6,000 + old balance 4,000 (November) = 10,000',
+          d and d['due_this'] == 6000 and d['due_old'] == 4000 and d['due_total'] == 10000
+          and d['old_months'] == [{'label': 'November 2026', 'left': 4000.0}], d and (d['due_this'], d['due_old'], d['due_total']))
+    check('Overdue counted from the oldest unpaid due date (1 Nov)', d and d['days_overdue'] == 33, d and d['days_overdue'])
+    add_pay(db, r, 6000, '2026-12-02', fk='2026-12')
+    mod.sync_rent(db)
+    d, _ = due_row(mod, db, 'Ravi')
+    check('December paid, November not: "Old balance only" 4,000', d and d['old_only'] and d['due_old'] == 4000
+          and d['due_amount'] == 4000, d and (d['old_only'], d['due_old']))
+    add_pay(db, r, 4000, '2026-12-04', fk='2026-11')
+    mod.sync_rent(db)
+    d, _ = due_row(mod, db, 'Ravi')
+    check('Paying 4,000 marked for November clears the old balance', d is None)
+    check('Profit: November = 2,000 + 4,000 (paid in December, counted in November)',
+          sum(x['amount'] for x in student_lines(profit_detail(mod, db, '2026-11'), 'Ravi')) == 6000)
+
+    section('Joined on the 31st: last day of shorter months')
+    j = add_student(db, 'Jaya', '2026-10-31', rent=5000, room=3)
+    add_pay(db, j, 5000, '2026-10-31', fk='2026-10')
+    STATE['today'] = date(2026, 11, 30)
+    d, _ = due_row(mod, db, 'Jaya')
+    check('Joined 31 Oct: November rent due on 30 Nov', d and d['due_on'] == '2026-11-30', d and d['due_on'])
+    STATE['today'] = date(2026, 12, 4)
+
+    section('Payment month choice: default = oldest unpaid month; Last / This / Custom')
+    k = add_student(db, 'Kiran', '2026-10-05', rent=5000, room=4)
+    add_pay(db, k, 5000, '2026-10-05', fk='2026-10')
+    s = state_of(mod, db, k)
+    opt = mod.month_choices(s)
+    check('Oldest unpaid month (November) is pre-selected and shown as "Last month"',
+          opt['default'] == '2026-11' and opt['pick'] == 'last' and opt['this'] == '2026-12' and opt['last'] == '2026-11', opt)
+    add_pay(db, k, 5000, '2026-12-01', fk='2026-11')
+    add_pay(db, k, 5000, '2026-12-01', fk='2026-12')
+    opt = mod.month_choices(state_of(mod, db, k))
+    check('All paid up to December: next month (January) is pre-selected as a Custom month',
+          opt['default'] == '2027-01' and opt['pick'] == 'custom', opt)
+    ok, key, _e = mod.check_month_choice(None, None, 'custom', '2027-02')
+    check('Custom month 2027-02 is accepted', ok and key == '2027-02')
+    ok, key, err = mod.check_month_choice(None, None, 'auto')
+    check('"Automatic" is no longer allowed: a month must be chosen', not ok and 'Choose the month' in err)
+    ok, _k, _e = mod.check_month_choice(None, None, 'custom', '2035-01')
+    check('A month far in the future is refused', not ok)
+    mod.sync_rent(db)
+    check('Every stored payment has its rent_parts = its one month', not parts_ok(db), parts_ok(db))
+
+
+def forms_scenario():
+    section('Forms: student submit, admin confirm / record / move / edit with Last / This / Custom month')
+    mod = load_app('app_forms')
+    db = new_db(mod)
+    STATE['today'] = date(2026, 12, 4)
+    a = add_student(db, 'Arun', '2026-11-02', rent=6000, room=1)
+    add_pay(db, a, 6000, '2026-11-02', fk='2026-11')
+    mod.sync_rent(db)
+    c = mod.app.test_client()
+    login(c, student_id=a)
+    page = c.get('/add-student?record_payment=1').get_data(as_text=True)
+    check('Student payment page asks Last month / This month / Custom month',
+          'Last month' in page and 'This month' in page and 'Custom month' in page and 'Automatic' not in page)
+    r = c.post('/payments/submit', data={'csrf_token': 'tok', 'amount_paid': '6000', 'payment_date': '2026-12-04',
+                                         'payment_mode': 'Cash', 'cash_amount': '6000', 'due_month': '2026-12'})
+    sub = db.execute("SELECT * FROM payment_submissions WHERE status='PENDING'").fetchone()
+    check('Student submits for This month: saved PENDING with the month he chose',
+          sub and sub['asked_month_key'] == '2026-12', sub and dict(sub))
+    page = c.get('/admin/payments').get_data(as_text=True)
+    check('Admin confirm card shows the student\'s choice and Last / This / Custom',
+          'Student says' in page and 'Custom month' in page and 'Automatic' not in page)
+    r = c.post('/admin/payments/%d/confirm' % sub['id'], data={'csrf_token': 'tok'})
+    check('Confirm without a month is refused', pay(db, sub['id'])['status'] == 'PENDING')
+    r = c.post('/admin/payments/%d/confirm' % sub['id'], data={'csrf_token': 'tok', 'for_month': '2026-12'})
+    p = pay(db, sub['id'])
+    check('Confirm with This month: counted in December, by Teja',
+          p['status'] == 'CONFIRMED' and p['for_month_key'] == '2026-12' and p['for_month_by'] == 'Teja', p)
+    r = c.post('/admin/students/%d/record-payment' % a, data={
+        'csrf_token': 'tok', 'amount': '3000', 'payment_date': '2026-12-04', 'payment_mode': 'Cash',
+        'for_month': 'custom', 'for_month_custom': '2027-01'})
+    p2 = dict(db.execute('SELECT * FROM payment_submissions ORDER BY id DESC').fetchone())
+    check('Admin records ₹3,000 for a Custom month (January 2027)', p2['for_month_key'] == '2027-01' and p2['amount'] == 3000, p2)
+    s = state_of(mod, db, a)
+    jan = [b for b in s['buckets'] if b['month'] == '2027-01']
+    check('January shows ₹3,000 paid in advance (left ₹3,000, not due yet)',
+          jan and jan[0]['paid'] == 3000 and jan[0]['left'] == 3000 and not jan[0]['is_due'], jan)
+    r = c.post('/admin/payments/%d/set-month' % p2['id'], data={'csrf_token': 'tok', 'month': '2026-11'})
+    check('Move to Last month (November)', pay(db, p2['id'])['for_month_key'] == '2026-11')
+    s = state_of(mod, db, a)
+    check('November now shows ₹3,000 extra', ('2026-11', 3000.0) in s['extras'], s['extras'])
+    r = c.post('/admin/payments/%d/set-month' % p2['id'], data={'csrf_token': 'tok', 'month': 'custom', 'month_custom': '2027-01'})
+    check('Move to a custom month (January 2027)', pay(db, p2['id'])['for_month_key'] == '2027-01')
+    r = c.post('/admin/payments/edit/submission/%d' % p2['id'], data={
+        'csrf_token': 'tok', 'amount': '2500', 'payment_date': '2026-12-03', 'payment_mode': 'Cash',
+        'for_month': '2026-12'})
+    p3 = pay(db, p2['id'])
+    check('Edit payment: amount 2,500, month December', p3['amount'] == 2500 and p3['for_month_key'] == '2026-12', p3)
+    page = c.get('/admin/students/%d/payment-details' % a).get_data(as_text=True)
+    check('Student payments page shows each month and the extra',
+          'December 2026' in page and 'extra in December 2026' in page and 'Back to automatic' not in page)
+    page = c.get('/admin/payments/review').get_data(as_text=True)
+    check('Review page opens', 'Move to' in page or 'Review' in page)
+
+
+def delete_all_scenario():
+    section('Delete All Data: Total Rent unchanged, unpaid kept as a tagged old balance')
+    mod = load_app('app_del')
+    db = new_db(mod)
+    STATE['today'] = date(2026, 12, 4)
+    r = add_student(db, 'Ravi', '2026-11-01', rent=6000, room=1)
+    p_nov = add_pay(db, r, 2000, '2026-11-01', fk='2026-11')
+    s_ = add_student(db, 'Sita', '2026-11-05', rent=5000, room=2)
+    add_pay(db, s_, 5000, '2026-11-05', fk='2026-11')
+    p_dec = add_pay(db, s_, 5000, '2026-11-29', fk='2026-12')      # dated November, counted in December
+    mod.sync_rent(db)
+    prev = mod.delete_all_preview(db, '2026-11')
+    rv = [x for x in prev['carry'] if x['name'] == 'Ravi']
+    check('Preview: Ravi keeps ₹4,000 old balance, rent stays 6,000',
+          rv and rv[0]['owed'] == 4000 and rv[0]['new_rent'] == 6000 and 'November 2026' in rv[0]['old_label'], rv)
+    check('Preview: Sita fully paid', any(x['name'] == 'Sita' for x in prev['full']))
+    mod.do_delete_all_data(db, 'Teja', '2026-11')
+    st = student(db, r)
+    check('Total Rent is NOT changed (6,000)', st['total_rent'] == 6000, st['total_rent'])
+    check('Old balance kept for November: {"2026-11": 4000}, tag 4,000',
+          json.loads(st['old_dues'] or '{}') == {'2026-11': 4000.0} and st['old_balance'] == 4000, (st['old_dues'], st['old_balance']))
+    check('November payments removed; Sita\'s payment counted in December kept',
+          pay(db, p_nov) is None and pay(db, p_dec) is not None)
+    d, _ = due_row(mod, db, 'Ravi')
+    check('Due List: Ravi this month 6,000 + old 4,000 = 10,000, tag "Old balance ₹4,000 from November 2026 added"',
+          d and d['due_this'] == 6000 and d['due_old'] == 4000 and d['due_total'] == 10000
+          and d['old_tags'] == [{'month': '2026-11', 'label': 'November 2026', 'amount': 4000.0}], d)
+    c = mod.app.test_client()
+    login(c)
+    page = c.get('/admin/due-list').get_data(as_text=True)
+    check('Due List page shows the old balance tag', 'Old balance ₹4,000 from November 2026 added' in page)
+    d2, _ = due_row(mod, db, 'Sita')
+    check('Sita (December paid early) is not on the Due List', d2 is None)
+    add_pay(db, r, 4000, '2026-12-04', fk='2026-11')
+    mod.sync_rent(db)
+    d, _ = due_row(mod, db, 'Ravi')
+    check('Ravi pays 4,000 marked for November: only December 6,000 left', d and d['due_total'] == 6000 and d['due_old'] == 0, d and d['due_total'])
+    check('Profit: November = 2,000 (backup) + 4,000 (paid later)',
+          sum(x['amount'] for x in student_lines(profit_detail(mod, db, '2026-11'), 'Ravi')) == 6000)
+    cl = mod.get_cleanups(db)
+    check('The delete can be reverted', cl and cl[0]['can_revert'])
+    ok, _m = mod.do_revert_cleanup(db, cl[0]['id'])
+    st = student(db, r)
+    check('Revert: old balance gone, November payment back, rent still 6,000',
+          ok and not st['old_dues'] and st['old_balance'] == 0 and pay(db, p_nov) is not None and st['total_rent'] == 6000,
+          (ok, st['old_dues'], st['old_balance']))
+
+
+def migration_scenario():
+    section('One-time switch to the month rule (existing data)')
+    mod = load_app('app_mig')
+    db = new_db(mod)
+    STATE['today'] = date(2026, 12, 4)
+    # Old style: Delete All closed November and ADDED 4,000 into Total Rent (6,000 + 4,000).
+    o = add_student(db, 'Old Style', '2026-10-01', rent=10000, room=1)
+    db.execute('UPDATE students SET last_carry=4000, old_balance=4000 WHERE id=%s', (o,))
+    mod.set_setting(db, mod.CLEARED_ON_KEY, '2026-11-30')
+    mod.set_setting(db, mod.CLOSED_MONTH_KEY, '2026-11')
     db.commit()
-
-    # ---------------------------------------------------------------- (c)
-    section('c) payment dated 28 Nov marked as DECEMBER')
-    login(client)
-    client.post(f'/admin/students/{C}/record-payment', data={'csrf_token': 'tok', 'amount': '5000', 'payment_date': '2026-11-28',
-                                                            'payment_mode': 'Cash', 'for_month': '2026-12'})
-    fl = flashes(client)
-    c_nov28 = db.execute('SELECT MAX(id) AS m FROM payment_submissions').fetchone()['m']
-    p = pay(db, c_nov28)
-    check('recorded with for_month_key=2026-12', p['for_month_key'] == '2026-12' and p['payment_date'] == '2026-11-28', (p['for_month_key'], fl))
-    s = student(db, C)
-    check('dashboard: Chandu December Paid 5000, Balance 0', s['amount_paid'] == 5000 and s['balance'] == 0, (s['amount_paid'], s['balance']))
-    due, _up = mod.get_due_and_upcoming(db)
-    check('Chandu is NOT in the Due List', all(x['id'] != C for x in due))
-    d_dec, d_nov = profit_detail(mod, db, '2026-12'), profit_detail(mod, db, '2026-11')
-    check('Profit December counts it (EARLIER + MARKED BY ADMIN)',
-          any(x['amount'] == 5000 and x['early'] and x['marked'] for x in student_lines(d_dec, 'Chandu')))
-    check('Profit November does NOT count it (only the 3 Nov payment)', sorted(x['amount'] for x in student_lines(d_nov, 'Chandu')) == [5000]
-          and all(x['date'] != '2026-11-28' for x in student_lines(d_nov, 'Chandu')))
-    check('November lists it under "received in November but for another month"',
-          any(x['name'] == 'Chandu' and x['for_month'] == 'December 2026' for x in d_nov['elsewhere']))
-    client.post(f'/admin/students/{C}/record-payment', data={'csrf_token': 'tok', 'amount': '10', 'payment_date': '2026-12-02',
-                                                            'payment_mode': 'Cash', 'for_month': '2026-10'})
-    check('a month that is not this/last month is refused', any('can only be counted in' in m for m in flashes(client)))
-
-    # ---------------------------------------------------------------- (d)
-    section('d) marking back and forth never double counts')
-    snap_c = (student(db, C)['amount_paid'], student(db, C)['balance'])
-    for step in ('2026-11', 'auto', '2026-12', 'auto', '2026-11', '2026-12'):
-        client.post(f'/admin/payments/{c_nov28}/set-month', data={'csrf_token': 'tok', 'month': step})
-        fl = flashes(client)
-        p = pay(db, c_nov28)
-        okk = (p['for_month_key'] == (None if step == 'auto' else step))
-        tot_ok = profit_total_all_months(mod, db) == all_confirmed_total(db)
-        check(f'set-month {step}: saved, parts add up, profit total == money received',
-              okk and not parts_ok(db) and tot_ok, (p['for_month_key'], parts_ok(db), profit_total_all_months(mod, db), all_confirmed_total(db), fl))
-        if step == '2026-11':
-            check('  as November: Chandu December Paid 0', student(db, C)['amount_paid'] == 0, student(db, C)['amount_paid'])
-    check('after ending on December, Chandu is back to Paid 5000 / Balance 0', (student(db, C)['amount_paid'], student(db, C)['balance']) == snap_c)
-    page = client.get(f'/admin/students/{C}/payment-details').get_data(as_text=True)
-    check('payment details page shows the chip and the one-click buttons',
-          'MARKED BY ADMIN: December 2026' in page and 'Mark as November 2026' in page and 'Back to automatic' in page)
-    page = client.get('/admin/payments/review').get_data(as_text=True)
-    check('Review payments lists the 28 Nov payment counted in December', 'Chandu' in page and 'counted in December 2026' in page)
-    page = client.get(f'/admin/payments/edit/submission/{c_nov28}').get_data(as_text=True)
-    check('edit page pre-selects the current month', re.search(r'value="2026-12"[^>]*checked', page) is not None)
-    client.post(f'/admin/payments/edit/submission/{c_nov28}', data={'csrf_token': 'tok', 'amount': '5000', 'payment_date': '2026-11-28',
-                                                                   'payment_mode': 'Cash', 'for_month': '2026-11'})
-    check('edit saves a new month', pay(db, c_nov28)['for_month_key'] == '2026-11', flashes(client))
-    client.post(f'/admin/payments/edit/submission/{c_nov28}', data={'csrf_token': 'tok', 'amount': '5000', 'payment_date': '2026-11-28',
-                                                                   'payment_mode': 'Cash', 'for_month': '2026-12'})
-    check('edit back to December', pay(db, c_nov28)['for_month_key'] == '2026-12', flashes(client))
-
-    # ---------------------------------------------------------------- (e)
-    section('e) Delete All Data closing November, then Revert')
-    before_rows = {r['id']: (r['amount'], r['for_month_key'], r['status'])
-                   for r in db.execute('SELECT * FROM payment_submissions').fetchall()}
-    before_states = {st['id']: (s_['paid'], s_['balance']) for st, s_ in mod.all_rent_states(db)}
-    nov_before, dec_before = profit_month(mod, db, '2026-11')['rent_total'], profit_month(mod, db, '2026-12')['rent_total']
-    prev = mod.delete_all_preview(db)
-    check('preview closes November 2026', prev['close_month'] == '2026-11')
-    summ = mod.do_delete_all_data(db, 'admin', None)
-    left = {r['id'] for r in db.execute('SELECT id FROM payment_submissions').fetchall()}
-    check('kept: 28-Nov payment marked December', c_nov28 in left)
-    check('deleted: Chandu 3 Nov payment', c_nov3 not in left)
-    check('deleted: Bala 2 Dec payment marked November', b_pend not in left)
-    check('kept: pending payment', a_pending in left)
-    check('preview count == deleted count', prev['payments'] == summ['payments'], (prev['payments'], summ['payments']))
-    check('Chandu still December Paid 5000 after the delete', student(db, C)['amount_paid'] == 5000, student(db, C)['amount_paid'])
-    check('Arun carries the unpaid November (5000)', student(db, A)['last_carry'] == 5000, student(db, A)['last_carry'])
-    check('Bala carries nothing', student(db, B)['last_carry'] == 0, student(db, B)['last_carry'])
-    check('Profit November/December unchanged by the delete (backup is read)',
-          profit_month(mod, db, '2026-11')['rent_total'] == nov_before and profit_month(mod, db, '2026-12')['rent_total'] == dec_before,
-          (nov_before, profit_month(mod, db, '2026-11')['rent_total'], dec_before, profit_month(mod, db, '2026-12')['rent_total']))
-    snap = json.loads(db.execute("SELECT snapshot FROM data_cleanups ORDER BY id DESC LIMIT 1").fetchone()['snapshot'])
-    bk = {p_['id']: p_ for p_ in snap['payments']}
-    check('backup carries for_month_key and rent_parts', bk[b_pend]['for_month_key'] == '2026-11' and bk[b_pend]['rent_parts'])
-    cid = db.execute("SELECT MAX(id) AS m FROM data_cleanups").fetchone()['m']
-    ok_, msg = mod.do_revert_cleanup(db, cid)
-    after_rows = {r['id']: (r['amount'], r['for_month_key'], r['status'])
-                  for r in db.execute('SELECT * FROM payment_submissions').fetchall()}
-    check('Revert restores every payment incl. for_month_key', ok_ and after_rows == before_rows,
-          (msg, set(before_rows.items()) ^ set(after_rows.items())))
-    check('Revert keeps for_month_by', pay(db, b_pend)['for_month_by'] == 'Teja')
-    after_states = {st['id']: (s_['paid'], s_['balance']) for st, s_ in mod.all_rent_states(db)}
-    check('Revert: every student Paid / Balance as before', after_states == before_states, (before_states, after_states))
-
-    # ---------------------------------------------------------------- (g)
-    section('g) expense added "for November" on 2 Dec')
-    nov_e0, dec_e0 = profit_month(mod, db, '2026-11')['hostel_expense'], profit_month(mod, db, '2026-12')['hostel_expense']
-    r = client.post('/admin/expenditure', data={'csrf_token': 'tok', 'action': 'add_expenses', 'for_month': '2026-11',
-                                                'date': '2026-11-30', 'category': 'Hostel', 'item': 'Paint', 'qty': '1', 'price': '700'})
-    fl = flashes(client)
-    check('saved with "Added to November 2026" and stays on November', any('Added to November 2026' in m for m in fl)
-          and 'month=2026-11' in r.headers.get('Location', ''), (fl, r.headers.get('Location')))
-    check('Profit: November Hostel expense +700, December unchanged',
-          profit_month(mod, db, '2026-11')['hostel_expense'] == nov_e0 + 700 and profit_month(mod, db, '2026-12')['hostel_expense'] == dec_e0)
-    n_exp = db.execute('SELECT COUNT(*) AS n FROM expenses').fetchone()['n']
-    client.post('/admin/expenditure', data={'csrf_token': 'tok', 'action': 'add_expenses', 'for_month': '2026-11',
-                                            'date': '2026-12-02', 'category': 'Hostel', 'item': 'Paint', 'qty': '1', 'price': '700'})
-    check('date outside the chosen month is refused', any('must be inside November 2026' in m for m in flashes(client))
-          and db.execute('SELECT COUNT(*) AS n FROM expenses').fetchone()['n'] == n_exp)
-    client.post('/admin/expenditure', data={'csrf_token': 'tok', 'action': 'add_incomes', 'for_month': '2026-11',
-                                            'date': '2026-11-15', 'section': 'Hostel', 'amount': '300', 'note': 'hall'})
-    check('income for November counted in November', profit_month(mod, db, '2026-11')['hostel_other_income'] == 300
-          and any('Added to November 2026' in m for m in flashes(client)))
-
-    nov_a = profit_month(mod, db, '2026-11')
-    client.post('/admin/expenditure', data={'csrf_token': 'tok', 'action': 'add_incomes', 'for_month': '2026-11',
-                                            'date': '2026-11-20', 'section': 'Home', 'amount': '400', 'note': 'home'})
-    client.post('/admin/expenditure', data={'csrf_token': 'tok', 'action': 'add_expenses', 'for_month': '2026-11',
-                                            'date': '2026-11-21', 'category': 'Home', 'item': 'Gas', 'qty': '1', 'price': '150'})
-    flashes(client)
-    nov_b = profit_month(mod, db, '2026-11')
-    check('Home income entered "for November" adds to November Total income',
-          nov_b['home_income'] == nov_a['home_income'] + 400 and nov_b['total_income'] == nov_a['total_income'] + 400,
-          (nov_a['total_income'], nov_b['total_income']))
-    check('Home spending adds to November Total expenses', nov_b['total_expense'] == nov_a['total_expense'] + 150)
-    check('November Total expenses include the item entered on 2 Dec (700 Paint + 150 Gas)',
-          nov_b['total_expense'] == 850 and profit_month(mod, db, '2026-12')['total_expense'] == 0, nov_b['total_expense'])
-
-    # ---------------------------------------------------------------- (h)
-    section('h) month report page asks Narayana / Teja / Gopi')
-    with client.session_transaction() as s_:
-        s_.pop('person', None)                      # (no person chosen: the report's own question is shown)
-    with mod.app.test_request_context('/admin/month-report'):
-        from flask import session as _fs
-        _fs['admin_logged_in'] = True
-        page = mod.app.view_functions['month_report_page']()
-        page = page if isinstance(page, str) else page.get_data(as_text=True)
-    check('opening the link asks who is reading (default = last month)', 'Who is opening the report?' in page
-          and all(n in page for n in ('Narayana', 'Teja', 'Gopi')) and 'November 2026 report' in page and 'Total income' not in page)
-    login(client)
-    n_v = db.execute('SELECT COUNT(*) AS n FROM month_report_views').fetchone()['n']
-    r = client.post('/admin/month-report?month=2026-11', data={'csrf_token': 'tok', 'who': 'Teja'})
-    loc = r.headers.get('Location', '')
-    v = db.execute('SELECT * FROM month_report_views ORDER BY id DESC LIMIT 1').fetchone()
-    check('choosing Teja is saved with the month and time', 'who=Teja' in loc and v and v['viewer'] == 'Teja'
-          and v['month_key'] == '2026-11' and v['viewed_at'], loc)
-    page = client.get(loc).get_data(as_text=True)
-    nb = profit_month(mod, db, '2026-11')
-    check('report shows the name and the November figures', 'Opened by <b>Teja</b>' in page
-          and '₹{:,.0f}'.format(nb['total_income']) in page and '₹{:,.0f}'.format(nb['total_expense']) in page
-          and 'Paint' in page and 'Home income' in page)
-    client.post('/admin/month-report?month=2026-11', data={'csrf_token': 'tok', 'who': 'Someone'})
-    check('any other name is refused and not saved', db.execute('SELECT COUNT(*) AS n FROM month_report_views').fetchone()['n'] == n_v + 1
-          and any('Narayana, Teja or Gopi' in m for m in flashes(client)))
-    r_ = client.get('/admin/month-report?month=2026-11')
-    check('opening the link again uses the person who is using the app (Teja) and saves the view',
-          r_.status_code == 302 and 'who=Teja' in r_.headers['Location']
-          and db.execute('SELECT COUNT(*) AS n FROM month_report_views').fetchone()['n'] == n_v + 2)
-
-    # ---------------------------------------------------------------- page smoke tests
-    section('pages render (200)')
-    for url in ('/admin/payments', f'/admin/students/{A}/payment-details', f'/admin/students/{C}/payment-details',
-                '/admin/payments/review', '/admin/profit-loss?month=2026-11', '/admin/delete-all-data',
-                '/admin/expenditure', '/admin/expenditure?month=2026-11', '/admin/expenditure?month=2026-09',
-                f'/admin/payments/edit/submission/{c_nov28}', '/admin/due-list', '/admin/month-report?month=2026-12&who=Gopi', '/admin'):
-        rr = client.get(url)
-        check('GET ' + url, rr.status_code == 200, rr.status_code)
-    page = client.get('/admin/profit-loss?month=2026-11').get_data(as_text=True)
-    check('Profit page has the note and the Review link', 'Admin can move a payment between months' in page and '/admin/payments/review' in page)
-    page = client.get('/admin/delete-all-data').get_data(as_text=True)
-    check('Delete All page mentions payments marked for a later month are kept',
-          'marked for a later month' in re.sub(r'<[^>]+>', '', page))
-    page = client.get('/admin/expenditure?month=2026-11').get_data(as_text=True)
-    check('Expenditure: "Add for month" defaults to the viewed month (November)', re.search(r'value="2026-11"[^>]*selected', page) is not None)
-
-
-# ================================================================ (f) AUTOMATIC = EXACTLY AS BEFORE
-def state_sig(s_):
-    keep = ('paid', 'balance', 'status', 'old_paid', 'due_amount', 'owed_now', 'cycle_closed', 'days_overdue')
-    out = {k: s_.get(k) for k in keep}
-    out['alloc'] = s_.get('alloc')
-    out['counted'] = [p['id'] for p in s_.get('counted') or []]
-    out['window_start'] = s_.get('window_start')
-    return out
-
-
-def auto_scenario():
-    section('f) automatic payments (no month chosen) behave exactly as before; Due List unchanged')
-    new = load_app('app_new2')
-    old = load_app('app_old', overrides=os.path.join(HERE, 'baseline_old.py'))
-    STATE['today'] = date(2026, 11, 20)
-    db = new_db(new)
-    S = {}
-    S['full'] = add_student(db, 'Full', '2026-10-05', room=1)
-    S['part'] = add_student(db, 'Part', '2026-10-15', room=2)
-    S['none'] = add_student(db, 'Nothing', '2026-09-20', room=3)
-    S['late'] = add_student(db, 'LatePay', '2026-10-01', room=4)
-    S['nojoin'] = add_student(db, 'NoJoin', None, room=5)
-    S['future'] = add_student(db, 'Later', '2026-12-20', room=6)
-    S['day31'] = add_student(db, 'Day31', '2026-08-31', room=7)
-    S['over'] = add_student(db, 'Over', '2026-10-02', room=8)
-    add_pay(db, S['full'], 5000, '2026-10-05'); add_pay(db, S['full'], 5000, '2026-11-05')
-    add_pay(db, S['part'], 5000, '2026-10-15'); add_pay(db, S['part'], 2000, '2026-11-16')
-    add_pay(db, S['late'], 5000, '2026-10-01')
-    add_pay(db, S['nojoin'], 3000, '2026-11-02')
-    add_pay(db, S['future'], 1000, '2026-11-18')
-    add_pay(db, S['day31'], 5000, '2026-09-30'); add_pay(db, S['day31'], 5000, '2026-10-31')
-    add_pay(db, S['over'], 12000, '2026-10-02')
-
-    def compare(label):
-        a = {st['id']: state_sig(s_) for st, s_ in new.all_rent_states(db)}
-        b = {st['id']: state_sig(s_) for st, s_ in old.all_rent_states(db)}
-        diff = {k: (a[k], b[k]) for k in a if a[k] != b[k]}
-        check(f'{label}: every student state identical (paid, balance, status, alloc, ...)', not diff, diff)
-        dn, un = new.get_due_and_upcoming(db)
-        do, uo = old.get_due_and_upcoming(db)
-        sig = lambda L: [(x['id'], x.get('due_amount'), x.get('due_on'), x.get('days_overdue'), x.get('days_until')) for x in L]
-        check(f'{label}: Due List and Tomorrow list identical', sig(dn) == sig(do) and sig(un) == sig(uo), (sig(dn), sig(do)))
-        new.sync_rent(db)
-        sn = new.get_stats(db)
-        old.sync_rent(db)
-        so = old.get_stats(db)
-        check(f'{label}: dashboard cards identical', sn == so, (sn, so))
-        new.sync_rent(db)
-
-    for d in (date(2026, 11, 20), date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 15)):
-        STATE['today'] = d
-        compare(d.isoformat())
-    # after a Delete All closing November (carried balances, payments after it kept)
-    STATE['today'] = date(2026, 12, 2)
-    add_pay(db, S['late'], 3000, '2026-12-01')
-    add_pay(db, S['part'], 1500, '2026-12-02')
-    new.do_delete_all_data(db, 'admin', None)
-    for d in (date(2026, 12, 2), date(2026, 12, 3), date(2026, 12, 16), date(2027, 1, 2)):
-        STATE['today'] = d
-        compare('after Delete All, ' + d.isoformat())
-    # closing THIS month on a day > 7 (cycle_closed branch)
-    STATE['today'] = date(2027, 1, 20)
-    add_pay(db, S['part'], 2500, '2027-01-16')
-    new.do_delete_all_data(db, 'admin', 'this')
-    add_pay(db, S['part'], 1000, '2027-01-21')
-    for d in (date(2027, 1, 21), date(2027, 1, 22)):
-        STATE['today'] = d
-        compare('closed-this-month, ' + d.isoformat())
-
-
-
-# ================================================================ SPEED + SYNC (load-test follow-up)
-def sync_scenario():
-    section('Speed + sync: read cache, no stale Profit page, /healthz')
-    STATE['today'] = date(2026, 12, 3)
-    mod = load_app('app_sync')
+    q = add_pay(db, o, 1000, '2026-12-01')                   # no month yet
+    mod.migrate_month_rule()
+    mod.sync_rent(db)
+    st = student(db, o)
+    check('Total Rent back to the monthly rent (10,000 - 4,000 = 6,000)', st['total_rent'] == 6000, st['total_rent'])
+    check('The 4,000 is kept as old balance for November', json.loads(st['old_dues']) == {'2026-11': 4000.0}, st['old_dues'])
+    check('A payment without a month gets the oldest unpaid month (November old balance)',
+          pay(db, q)['for_month_key'] == '2026-11', pay(db, q)['for_month_key'])
+    d, _ = due_row(mod, db, 'Old Style')
+    check('Old Style: December 6,000 + old 3,000 = 9,000', d and d['due_this'] == 6000 and d['due_old'] == 3000
+          and d['due_total'] == 9000, d and (d['due_this'], d['due_old']))
+    before = all_confirmed_total(db)
+    mod.migrate_month_rule()
+    check('Runs only once (second start changes nothing)', all_confirmed_total(db) == before
+          and student(db, o)['total_rent'] == 6000)
+    # A student who paid two months in one go (no month chosen) - fresh database, no Delete All yet.
+    mod = load_app('app_mig2')
     db = new_db(mod)
-    ram = add_student(db, 'Ram Charan', '2026-11-01', rent=6000)
-    client = mod.app.test_client()
-    login(client)
-
-    # read cache: same read twice = one database trip; any write switches it off for the request
-    calls = []
-    orig = Cur.execute
-
-    def counting(self, sql, params=None):
-        calls.append(sql)
-        return orig(self, sql, params)
-    Cur.execute = counting
-    try:
-        w = mod.DBWrapper(STATE['conn'])
-        a = w.execute('SELECT * FROM students ORDER BY id').fetchall()
-        b = w.execute('SELECT * FROM students ORDER BY id').fetchall()
-        check('Read cache: identical read in one request hits the database once', len(calls) == 1 and len(a) == len(b))
-        a[0]['name'] = 'CHANGED'
-        check('Read cache: changing a returned row does not change the next answer',
-              w.execute('SELECT * FROM students ORDER BY id').fetchall()[0]['name'] != 'CHANGED')
-        w.execute('UPDATE students SET note=%s WHERE id=%s', ('x', ram))
-        n0 = len(calls)
-        w.execute('SELECT * FROM students ORDER BY id').fetchall()
-        w.execute('SELECT * FROM students ORDER BY id').fetchall()
-        check('Read cache: after a write every read goes to the database (never stale)', len(calls) - n0 == 2)
-        check('get_setting reads all settings in one go', mod.get_setting(w, 'nope', 'd') == 'd')
-    finally:
-        Cur.execute = orig
-
-    # Profit page shows a just-confirmed payment immediately (the old 20-second cache could hide it)
-    client.get('/admin/profit-loss?month=2026-12')
-    gopi = add_student(db, 'Gopi Sync', '2026-12-01', rent=5555)
-    pend = add_pay(db, gopi, 5555, '2026-12-03', status='PENDING')
-    client.post('/admin/payments/%d/confirm' % pend, data={'csrf_token': 'tok', 'for_month': 'auto'})
-    page = client.get('/admin/profit-loss?month=2026-12').get_data(as_text=True)
-    check('Profit page shows a payment confirmed a moment ago (pages stay in sync)',
-          pay(db, pend)['status'] == 'CONFIRMED' and 'Gopi Sync' in page, pay(db, pend)['status'])
-    r = client.get('/healthz')
-    check('/healthz answers "ok" without logging in', r.status_code == 200 and r.get_data(as_text=True) == 'ok')
+    t = add_student(db, 'Two Months', '2026-10-10', rent=5000, room=2)
+    add_pay(db, t, 5000, '2026-10-10')
+    add_pay(db, t, 10000, '2026-11-20')
+    mod.migrate_month_rule()
+    mod.sync_rent(db)
+    rows = [dict(x) for x in db.execute('SELECT amount, for_month_key, note FROM payment_submissions WHERE student_id=%s '
+                                        'ORDER BY id', (t,)).fetchall()]
+    check('A payment of two months is split: 5,000 November + 5,000 December (same total)',
+          [(x['amount'], x['for_month_key']) for x in rows] == [(5000, '2026-10'), (5000, '2026-11'), (5000, '2026-12')]
+          and 'Split from one payment' in rows[1]['note'], rows)
+    d, _ = due_row(mod, db, 'Two Months')
+    check('Two Months: nothing due (October, November, December paid)', d is None)
+    check('Total money is unchanged by the split', all_confirmed_total(db) == 15000)
 
 
 # ================================================================ OWNER-FRIENDLY ADDITIONS
@@ -642,11 +524,11 @@ def owner_scenario():
           arun and arun[0]['due_total'] == arun[0]['due_amount'], arun and arun[0]['due_total'])
 
     q = c.get('/admin/students/%d/quick' % a1).get_json()
-    check('Pop-up: before any Delete All the old balance cannot be typed (it comes from unpaid months)',
-          q and q['old_editable'] is False, q)
+    check('Pop-up: old balance = unpaid November (4,000)', q and q['old_left'] == 4000 and q['prior_left'] == 4000, q)
     c.post('/admin/students/%d/quick-edit' % a1, data={'csrf_token': 'tok', 'name': 'Arun', 'contact': '9876543210',
                                                      'monthly_rent': '6000', 'old_balance': '777'})
-    check('...and a typed old balance is ignored there', student(db, a1)['last_carry'] == 0 and student(db, a1)['total_rent'] == 6000)
+    check('...it cannot be typed below the unpaid rent months (nothing saved)',
+          not student(db, a1)['old_dues'] and student(db, a1)['total_rent'] == 6000)
 
     # Room sharing
     r = c.post('/admin/rooms/sharing', data={'csrf_token': 'tok', 'hostel': 'Old Hostel', 'room_number': '2', 'sharing': '5'})
@@ -666,7 +548,7 @@ def owner_scenario():
     page = c.get('/admin/activity').get_data(as_text=True)
     check('"Who did what" page lists the change with the name', 'Gopi' in page and 'sharing' in page)
     r = c.post('/admin/students/%d/record-payment' % a1, data={'csrf_token': 'tok', 'amount': '1000', 'payment_date': '2026-12-03',
-                                                            'payment_mode': 'Cash', 'cash_amount': '1000', 'for_month': 'auto'})
+                                                            'payment_mode': 'Cash', 'cash_amount': '1000', 'for_month': '2026-12'})
     pr = db.execute('SELECT confirmed_by FROM payment_submissions WHERE student_id=%s ORDER BY id DESC', (a1,)).fetchone()
     check('A payment recorded by Gopi is saved as confirmed by Gopi', pr and pr['confirmed_by'] == 'Gopi', pr and dict(pr))
 
@@ -709,7 +591,7 @@ def quick_scenario():
           and a['old_editable'], a)
     check('Pop-up says who will save it (Gopi)', a and a['person'] == 'Gopi')
     c.post('/admin/students/%d/record-payment' % ravi, data={'csrf_token': 'tok', 'amount': '1000', 'payment_date': '2026-12-03',
-                                                            'payment_mode': 'Cash', 'cash_amount': '1000', 'for_month': 'auto'})
+                                                            'payment_mode': 'Cash', 'cash_amount': '1000', 'for_month': '2026-11'})
     a = c.get('/admin/students/%d/quick' % ravi).get_json()
     check('After paying 1,000: old balance 3,000 left, total 9,000', a['old_left'] == 3000 and a['total'] == 9000, a)
     r = c.post('/admin/students/%d/quick-edit' % ravi, data={'csrf_token': 'tok', 'back': '/admin/due-list', 'name': 'Ravi Kumar',
@@ -719,8 +601,9 @@ def quick_scenario():
     check('Save goes back to the Due List', r.status_code == 302 and r.headers['Location'].endswith('/admin/due-list'))
     check('Edit: monthly 6,500 + old balance 2,500 -> total to collect 9,000 (the 1,000 paid is not counted twice)',
           a['monthly'] == 6500 and a['old_left'] == 2500 and a['this_left'] == 6500 and a['total'] == 9000, a)
-    check('Stored the same way Delete All stores it (Total Rent 10,000 = 6,500 + 3,500 old incl. 1,000 paid)',
-          st['total_rent'] == 10000 and st['last_carry'] == 3500 and st['old_balance'] == 3500, (st['total_rent'], st['last_carry']))
+    check('Stored: Total Rent = monthly 6,500; old balance kept for November 3,500 (2,500 left + 1,000 paid)',
+          st['total_rent'] == 6500 and json.loads(st['old_dues']) == {'2026-11': 3500.0} and st['old_balance'] == 3500,
+          (st['total_rent'], st['old_dues']))
     due, _ = mod.get_due_and_upcoming(db)
     rv = [x for x in due if x['name'] == 'Ravi Kumar']
     check('Due List shows the new amounts (this month 6,500 + old 2,500 = 9,000)',
@@ -728,7 +611,7 @@ def quick_scenario():
           rv and (rv[0]['due_this'], rv[0]['due_old'], rv[0]['due_total']))
     r = c.post('/admin/students/%d/quick-edit' % ravi, data={'csrf_token': 'tok', 'back': '/admin/due-list', 'name': 'Ravi Kumar',
                                                            'contact': '12345', 'monthly_rent': '1', 'old_balance': '0'})
-    check('Wrong phone number: nothing is changed', student(db, ravi)['total_rent'] == 10000)
+    check('Wrong phone number: nothing is changed', student(db, ravi)['total_rent'] == 6500)
     page = c.get('/admin/due-list').get_data(as_text=True)
     check('Due List: Edit opens the pop-up (no full page)', 'data-quick-edit="%d"' % ravi in page and 'quickEditModal' in page)
     check('Due List shows "Last change by Gopi"', 'Last change by <b>Gopi</b>' in page)
@@ -744,10 +627,10 @@ def quick_scenario():
     st = student(db, sita)
     check('Student with no old balance: rent 5,000 -> 5,200, total rent 5,200, old balance stays 0',
           a['old_left'] == 0 and b['monthly'] == 5200 and b['old_left'] == 0 and st['total_rent'] == 5200
-          and st['last_carry'] == 0, (a, b))
+          and not st['old_dues'], (a, b))
 
 if __name__ == '__main__':
-    for fn in (main_scenario, auto_scenario, sync_scenario, owner_scenario, quick_scenario):
+    for fn in (rule_scenario, forms_scenario, delete_all_scenario, migration_scenario, owner_scenario, quick_scenario):
         try:
             fn()
         except Exception:

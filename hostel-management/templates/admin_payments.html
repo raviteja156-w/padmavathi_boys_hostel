@@ -103,7 +103,7 @@
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="text-sm font-semibold text-slate-800 truncate">{{ p.name }} <span class="text-slate-400 font-normal">— {{ p.hostel }}, {{ room_label(p.room_number) }}</span></p>
-          <p class="text-xs text-slate-400">₹{{ '{:,.0f}'.format(p.amount) }} &bull; {{ p.for_month }}{% if p.fk_label %} &bull; <b class="text-violet-700">counted in {{ p.fk_label }} (marked by admin)</b>{% endif %}</p>
+          <p class="text-xs text-slate-400">₹{{ '{:,.0f}'.format(p.amount) }} &bull; {{ p.for_month }}{% if p.fk_label %} &bull; <b class="text-violet-700">counted in {{ p.fk_label }}</b>{% endif %}</p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-success/10 text-success">
