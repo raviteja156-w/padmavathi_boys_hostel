@@ -5,16 +5,16 @@
 {% macro amt(v) %}{{ '' if v >= 0 else '−' }}₹{{ money.format(v|abs) }}{% endmacro %}
 <style>
   .mr-table { width:100%; font-size:.82rem; border-collapse:collapse; }
-  .mr-table th { text-align:left; color:#64748B; font-weight:700; padding:.4rem .45rem; border-bottom:1px solid #E2E8F0; }
-  .mr-table td { padding:.4rem .45rem; border-bottom:1px solid #F1F5F9; }
+  .mr-table th { text-align:left; color:#5b816c; font-weight:700; padding:.4rem .45rem; border-bottom:1px solid #e3efe8; }
+  .mr-table td { padding:.4rem .45rem; border-bottom:1px solid #f2f8f5; }
   .mr-table .r { text-align:right; }
-  .mr-table tfoot td { font-weight:800; border-top:2px solid #E2E8F0; border-bottom:none; }
+  .mr-table tfoot td { font-weight:800; border-top:2px solid #e3efe8; border-bottom:none; }
   .mr-pill { font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; color:#fff; }
-  .who-btn { display:flex; align-items:center; gap:.8rem; width:100%; padding:1rem 1.1rem; border-radius:1rem; border:2px solid #E2E8F0;
-             background:#fff; font-weight:800; font-size:1.05rem; color:#1E293B; transition:border-color .15s, background .15s; }
-  .who-btn:hover { border-color:#6366F1; background:#EEF2FF; }
+  .who-btn { display:flex; align-items:center; gap:.8rem; width:100%; padding:1rem 1.1rem; border-radius:1rem; border:2px solid #e3efe8;
+             background:#fff; font-weight:800; font-size:1.05rem; color:#18241e; transition:border-color .15s, background .15s; }
+  .who-btn:hover { border-color:#46f3a8; background:#f0fdf7; }
   .who-av { width:2.6rem; height:2.6rem; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:1.1rem; }
-  @media print { .no-print { display:none !important; } .card { box-shadow:none !important; border:1px solid #E2E8F0; } }
+  @media print { .no-print { display:none !important; } .card { box-shadow:none !important; border:1px solid #e3efe8; } }
 </style>
 <div class="max-w-3xl mx-auto animate-slide-up">
 
@@ -34,7 +34,7 @@
     <p class="text-lg font-extrabold text-slate-800 mb-1"><i class="fa-solid fa-user-check mr-1.5 text-primary"></i>Who is opening the report?</p>
     <p class="text-sm text-slate-500 mb-4">Choose your name to see the {{ label }} report. Your name and the time are saved.</p>
     <div class="space-y-2.5">
-      {% set colors = ['#4F46E5', '#059669', '#D97706'] %}
+      {% set colors = ['#2de69b', '#059669', '#D97706'] %}
       {% for name in viewers %}
       <form method="POST" action="{{ url_for('month_report_page', month=key) }}" class="m-0">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -138,7 +138,7 @@
       <tbody>
       {% for p in detail.payments %}
         <tr><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}</td>
-            <td>{{ p.name }}{% if p.left %}<span class="mr-pill" style="background:#F59E0B">LEFT</span>{% endif %}{% if p.late %}<span class="mr-pill" style="background:#0EA5E9">PAID LATE</span>{% endif %}{% if p.early %}<span class="mr-pill" style="background:#6366F1">EARLIER</span>{% endif %}{% if p.marked %}<span class="mr-pill" style="background:#7C3AED">MARKED BY ADMIN</span>{% endif %}</td>
+            <td>{{ p.name }}{% if p.left %}<span class="mr-pill" style="background:#F59E0B">LEFT</span>{% endif %}{% if p.late %}<span class="mr-pill" style="background:#0bd857">PAID LATE</span>{% endif %}{% if p.early %}<span class="mr-pill" style="background:#46f3a8">EARLIER</span>{% endif %}{% if p.marked %}<span class="mr-pill" style="background:#7C3AED">MARKED BY ADMIN</span>{% endif %}</td>
             <td>{{ p.hostel|replace(' Hostel','') }} · {{ p.room }}</td><td>{{ p.mode }}</td><td class="r"><b>₹{{ money.format(p.amount) }}</b></td></tr>
       {% else %}
         <tr><td colspan="5" class="text-center text-slate-400 py-3">No rent payments counted in {{ label }}.</td></tr>

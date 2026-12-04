@@ -50,25 +50,25 @@
   /* ------------------------------------------------------------ the teacher (inline SVG: no image files to download) */
   var CHAR_SVG =
     '<svg viewBox="0 0 130 200" aria-hidden="true" focusable="false">' +
-      '<ellipse cx="50" cy="196" rx="30" ry="4" fill="rgba(15,23,42,.18)"/>' +
+      '<ellipse cx="50" cy="196" rx="30" ry="4" fill="rgba(14, 25, 19,.18)"/>' +
       '<g class="tc-body">' +
-        '<rect x="37" y="150" width="11" height="40" rx="3" fill="#1E293B"/><rect x="52" y="150" width="11" height="40" rx="3" fill="#1E293B"/>' +
-        '<rect x="33" y="186" width="17" height="8" rx="4" fill="#0F172A"/><rect x="50" y="186" width="17" height="8" rx="4" fill="#0F172A"/>' +
-        '<rect x="28" y="88" width="44" height="68" rx="12" fill="#2563EB"/>' +
-        '<path d="M50 90 L44 104 L50 150 L56 104 Z" fill="#F8FAFC"/><path d="M50 96 L46 104 L50 140 L54 104 Z" fill="#DC2626"/>' +
-        '<path d="M32 98 Q24 118 26 140" stroke="#2563EB" stroke-width="9" stroke-linecap="round" fill="none"/>' +
+        '<rect x="37" y="150" width="11" height="40" rx="3" fill="#18241e"/><rect x="52" y="150" width="11" height="40" rx="3" fill="#18241e"/>' +
+        '<rect x="33" y="186" width="17" height="8" rx="4" fill="#0e1913"/><rect x="50" y="186" width="17" height="8" rx="4" fill="#0e1913"/>' +
+        '<rect x="28" y="88" width="44" height="68" rx="12" fill="#10ea79"/>' +
+        '<path d="M50 90 L44 104 L50 150 L56 104 Z" fill="#f8fcfa"/><path d="M50 96 L46 104 L50 140 L54 104 Z" fill="#DC2626"/>' +
+        '<path d="M32 98 Q24 118 26 140" stroke="#10ea79" stroke-width="9" stroke-linecap="round" fill="none"/>' +
         '<circle cx="26" cy="143" r="5" fill="#F2C29B"/>' +
         '<rect x="44" y="76" width="12" height="14" rx="4" fill="#E8B48B"/>' +
         '<circle cx="50" cy="50" r="25" fill="#F2C29B"/>' +
-        '<path d="M25 46 Q26 22 50 22 Q74 22 75 46 Q68 34 50 34 Q32 34 25 46 Z" fill="#1E293B"/>' +
+        '<path d="M25 46 Q26 22 50 22 Q74 22 75 46 Q68 34 50 34 Q32 34 25 46 Z" fill="#18241e"/>' +
         '<circle cx="26" cy="52" r="4" fill="#E8B48B"/><circle cx="74" cy="52" r="4" fill="#E8B48B"/>' +
-        '<g class="tc-eyes"><circle cx="41" cy="49" r="3.2" fill="#0F172A"/><circle cx="59" cy="49" r="3.2" fill="#0F172A"/>' +
+        '<g class="tc-eyes"><circle cx="41" cy="49" r="3.2" fill="#0e1913"/><circle cx="59" cy="49" r="3.2" fill="#0e1913"/>' +
           '<circle cx="42" cy="48" r="1" fill="#fff"/><circle cx="60" cy="48" r="1" fill="#fff"/></g>' +
-        '<circle cx="41" cy="49" r="8" fill="none" stroke="#475569" stroke-width="1.6"/><circle cx="59" cy="49" r="8" fill="none" stroke="#475569" stroke-width="1.6"/><path d="M49 49 h2" stroke="#475569" stroke-width="1.6"/>' +
-        '<path d="M42 59 Q50 55 58 59 Q50 61 42 59 Z" fill="#1E293B"/>' +
+        '<circle cx="41" cy="49" r="8" fill="none" stroke="#41614f" stroke-width="1.6"/><circle cx="59" cy="49" r="8" fill="none" stroke="#41614f" stroke-width="1.6"/><path d="M49 49 h2" stroke="#41614f" stroke-width="1.6"/>' +
+        '<path d="M42 59 Q50 55 58 59 Q50 61 42 59 Z" fill="#18241e"/>' +
         '<ellipse class="tc-mouth" cx="50" cy="65" rx="5.5" ry="3.6" fill="#7F1D1D"/>' +
         '<g class="tc-arm">' +
-          '<path d="M68 98 Q82 98 92 90" stroke="#2563EB" stroke-width="9" stroke-linecap="round" fill="none"/>' +
+          '<path d="M68 98 Q82 98 92 90" stroke="#10ea79" stroke-width="9" stroke-linecap="round" fill="none"/>' +
           '<line x1="86" y1="104" x2="124" y2="40" stroke="#92400E" stroke-width="3.6" stroke-linecap="round"/>' +
           '<circle cx="124.5" cy="39" r="3.6" fill="#DC2626"/>' +
           '<circle cx="94" cy="88" r="5.5" fill="#F2C29B"/><path d="M90 90 L97 84" stroke="#E8B48B" stroke-width="2" stroke-linecap="round"/>' +

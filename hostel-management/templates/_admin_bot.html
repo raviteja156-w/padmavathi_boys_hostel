@@ -2,45 +2,45 @@
 <style>
   .bot-fab { position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); z-index: 46;
     width: 3.5rem; height: 3.5rem; border-radius: 9999px; display: flex; align-items: center; justify-content: center;
-    font-size: 1.4rem; color: #fff; background: linear-gradient(135deg,#3E70D8,#1F4592); box-shadow: 0 6px 18px rgba(30,70,150,.5); animation: botGlow 2.8s ease-in-out infinite; }
-  @keyframes botGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(124,58,237,.5), 0 6px 18px rgba(79,70,229,.45); } 50% { box-shadow: 0 0 0 10px rgba(124,58,237,0), 0 8px 22px rgba(79,70,229,.55); } }
+    font-size: 1.4rem; color: #fff; background: linear-gradient(135deg,#27d87c,#1a894f); box-shadow: 0 6px 18px rgba(25, 141, 80,.5); animation: botGlow 2.8s ease-in-out infinite; }
+  @keyframes botGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(124,58,237,.5), 0 6px 18px rgba(45, 230, 155,.45); } 50% { box-shadow: 0 0 0 10px rgba(124,58,237,0), 0 8px 22px rgba(45, 230, 155,.55); } }
   @media (prefers-reduced-motion: reduce) { .bot-fab { animation: none; } }
   @media (max-width: 640px) { .bot-fab { bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)); } }
   .bot-panel { position: fixed; right: 1rem; bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); z-index: 60;
     width: min(26rem, calc(100vw - 2rem)); height: min(34rem, calc(100vh - 7rem)); display: none; flex-direction: column;
-    background: #fff; border: 1px solid #DBEAFE; border-radius: 1.1rem; box-shadow: 0 20px 50px rgba(15,23,42,.28); overflow: hidden; }
+    background: #fff; border: 1px solid #defbeb; border-radius: 1.1rem; box-shadow: 0 20px 50px rgba(14, 25, 19,.28); overflow: hidden; }
   .bot-panel.open { display: flex; }
   @media (max-width: 640px) { .bot-panel { right: .5rem; left: .5rem; width: auto; bottom: calc(.5rem + env(safe-area-inset-bottom, 0px)); height: calc(100vh - 1.5rem); height: calc(100dvh - 1.5rem); } }
-  .bot-head { background: linear-gradient(135deg,#2B5CC4,#1B3F8F); color: #fff; padding: .75rem 1rem; display: flex; align-items: center; gap: .6rem; }
+  .bot-head { background: linear-gradient(135deg,#24b86b,#16864c); color: #fff; padding: .75rem 1rem; display: flex; align-items: center; gap: .6rem; }
   .bot-head h3 { font-weight: 700; flex: 1; }
-  .bot-head button { color: #dbeafe; width: 2rem; height: 2rem; }
-  .bot-body { flex: 1; overflow-y: auto; padding: .9rem; background: #F8FAFC; display: flex; flex-direction: column; gap: .55rem; }
+  .bot-head button { color: #defbeb; width: 2rem; height: 2rem; }
+  .bot-body { flex: 1; overflow-y: auto; padding: .9rem; background: #f8fcfa; display: flex; flex-direction: column; gap: .55rem; }
   .bot-msg { max-width: 92%; padding: .55rem .8rem; border-radius: .9rem; font-size: .9rem; line-height: 1.35; overflow-wrap: anywhere; }
-  .bot-msg.bot { background: #fff; border: 1px solid #E2E8F0; align-self: flex-start; border-bottom-left-radius: .25rem; }
-  .bot-msg.me { background: #1E3A8A; color: #fff; align-self: flex-end; border-bottom-right-radius: .25rem; }
+  .bot-msg.bot { background: #fff; border: 1px solid #e3efe8; align-self: flex-start; border-bottom-left-radius: .25rem; }
+  .bot-msg.me { background: #19814d; color: #fff; align-self: flex-end; border-bottom-right-radius: .25rem; }
   .bot-chips { display: flex; flex-wrap: wrap; gap: .4rem; align-self: flex-start; max-width: 100%; }
-  .bot-chip { background: #fff; border: 1.5px solid #BFDBFE; color: #1E3A8A; font-weight: 600; font-size: .85rem;
+  .bot-chip { background: #fff; border: 1.5px solid #c5f8dc; color: #19814d; font-weight: 600; font-size: .85rem;
     padding: .5rem .8rem; border-radius: .8rem; min-height: 40px; text-align: left; }
-  .bot-chip:hover { background: #EFF6FF; }
+  .bot-chip:hover { background: #f1fdf6; }
   .bot-chip.danger { border-color: #FECACA; color: #B91C1C; }
-  .bot-chip.primary { background: #1E3A8A; color: #fff; border-color: #1E3A8A; }
+  .bot-chip.primary { background: #19814d; color: #fff; border-color: #19814d; }
   .bot-chips.used .bot-chip { opacity: .45; pointer-events: none; }
-  .bot-foot { border-top: 1px solid #E2E8F0; padding: .6rem; display: flex; gap: .5rem; background: #fff; }
-  .bot-foot input { flex: 1; font-size: 16px; border: 1.5px solid #CBD5E1; border-radius: .7rem; padding: .5rem .7rem; min-width: 0; }
-  .bot-foot input:disabled { background: #F1F5F9; }
-  .bot-foot button { background: #1E3A8A; color: #fff; border-radius: .7rem; padding: 0 .9rem; font-weight: 600; }
+  .bot-foot { border-top: 1px solid #e3efe8; padding: .6rem; display: flex; gap: .5rem; background: #fff; }
+  .bot-foot input { flex: 1; font-size: 16px; border: 1.5px solid #cddfd5; border-radius: .7rem; padding: .5rem .7rem; min-width: 0; }
+  .bot-foot input:disabled { background: #f2f8f5; }
+  .bot-foot button { background: #19814d; color: #fff; border-radius: .7rem; padding: 0 .9rem; font-weight: 600; }
   .bot-foot button:disabled { opacity: .5; }
   .bot-table { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: .3rem; }
-  .bot-table th, .bot-table td { padding: .25rem .35rem; border-bottom: 1px solid #E2E8F0; text-align: left; }
-  .bot-table th { color: #475569; font-weight: 600; }
+  .bot-table th, .bot-table td { padding: .25rem .35rem; border-bottom: 1px solid #e3efe8; text-align: left; }
+  .bot-table th { color: #41614f; font-weight: 600; }
   .bot-table td.n, .bot-table th.n { text-align: center; }
   .bot-pill { display: inline-block; font-weight: 700; padding: 0 .4rem; border-radius: 9999px; font-size: .75rem; }
   .bot-head button.on { color: #fff; background: rgba(255,255,255,.2); border-radius: .5rem; }
-  .bot-head .bot-lang { width: auto; padding: 0 .45rem; font-weight: 700; font-size: .75rem; border: 1px solid rgba(219,234,254,.5); border-radius: .5rem; height: 1.7rem; }
-  .bot-foot .bot-mic { background: #fff; color: #1E3A8A; border: 1.5px solid #BFDBFE; padding: 0 .75rem; }
+  .bot-head .bot-lang { width: auto; padding: 0 .45rem; font-weight: 700; font-size: .75rem; border: 1px solid rgba(222, 251, 235,.5); border-radius: .5rem; height: 1.7rem; }
+  .bot-foot .bot-mic { background: #fff; color: #19814d; border: 1.5px solid #c5f8dc; padding: 0 .75rem; }
   .bot-foot .bot-mic.rec { background: #DC2626; color: #fff; border-color: #DC2626; animation: botPulse 1s infinite; }
   @keyframes botPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,.5); } 50% { box-shadow: 0 0 0 6px rgba(220,38,38,0); } }
-  .bot-pill.free { background: #DCFCE7; color: #166534; } .bot-pill.full { background: #FEE2E2; color: #991B1B; } .bot-pill.na { background: #F1F5F9; color: #64748B; }
+  .bot-pill.free { background: #DCFCE7; color: #166534; } .bot-pill.full { background: #FEE2E2; color: #991B1B; } .bot-pill.na { background: #f2f8f5; color: #5b816c; }
 </style>
 
 <button type="button" id="botFab" class="bot-fab" aria-label="Open AI Assistant" title="AI Assistant — Ask AI"><i class="fa-solid fa-robot"></i></button>

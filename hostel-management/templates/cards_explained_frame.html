@@ -8,37 +8,37 @@
 @font-face{font-family:Num;src:url('/static/fonts/inter-latin-700-normal.woff2');font-weight:700}
 @font-face{font-family:Num;src:url('/static/fonts/inter-latin-800-normal.woff2');font-weight:800}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:#020617;margin:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#060b09;margin:0}
 body{font-family:Num,Tel,sans-serif;color:#fff}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;transform-origin:0 0;
-  background:radial-gradient(1200px 700px at 15% 10%,#1e3a8a 0%,rgba(30,58,138,0) 60%),radial-gradient(900px 600px at 90% 90%,#4c1d95 0%,rgba(76,29,149,0) 60%),#071330}
+  background:radial-gradient(1200px 700px at 15% 10%,#19814d 0%,rgba(25, 129, 77,0) 60%),radial-gradient(900px 600px at 90% 90%,#4c1d95 0%,rgba(76,29,149,0) 60%),#0d1913}
 .t{font-family:Tel,Num,sans-serif}
 .n{font-family:Num,Tel,sans-serif;font-variant-numeric:tabular-nums}
 .abs{position:absolute}
 .title{font-size:64px;font-weight:800;line-height:1.25}
-.sub{font-size:34px;color:#cbd5e1;font-weight:400;line-height:1.5}
+.sub{font-size:34px;color:#cddfd5;font-weight:400;line-height:1.5}
 .card{border-radius:28px;padding:30px 36px;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.14)}
-.lbl{font-size:30px;color:#cbd5e1}
+.lbl{font-size:30px;color:#cddfd5}
 .big{font-size:72px;font-weight:800}
-.rent{color:#60A5FA}.paid{color:#4ADE80}.bal{color:#F87171}
-.chip{position:absolute;border-radius:18px;padding:10px 14px;background:#12224d;border:2px solid rgba(255,255,255,.18);text-align:center}
-.chip .r{font-size:22px;color:#cbd5e1}.chip .v{font-size:30px;font-weight:800}
-.node{position:absolute;border-radius:24px;padding:16px 26px;text-align:center;border:3px solid;background-color:#12224d!important}
+.rent{color:#49f595}.paid{color:#4ADE80}.bal{color:#F87171}
+.chip{position:absolute;border-radius:18px;padding:10px 14px;background:#162b20;border:2px solid rgba(255,255,255,.18);text-align:center}
+.chip .r{font-size:22px;color:#cddfd5}.chip .v{font-size:30px;font-weight:800}
+.node{position:absolute;border-radius:24px;padding:16px 26px;text-align:center;border:3px solid;background-color:#162b20!important}
 .cap{position:absolute;left:0;right:0;bottom:56px;text-align:center}
-.cap span{display:inline-block;background:rgba(2,6,23,.78);border:2px solid rgba(255,255,255,.15);border-radius:20px;padding:16px 34px;font-size:40px;font-weight:700;font-family:Tel,Num,sans-serif;max-width:1700px;line-height:1.45}
+.cap span{display:inline-block;background:rgba(6, 11, 9,.78);border:2px solid rgba(255,255,255,.15);border-radius:20px;padding:16px 34px;font-size:40px;font-weight:700;font-family:Tel,Num,sans-serif;max-width:1700px;line-height:1.45}
 .row{position:absolute;display:flex;align-items:center;gap:22px}
 .stu{width:300px;border-radius:22px;padding:18px 22px;background:rgba(255,255,255,.09);border:2px solid rgba(255,255,255,.18)}
 .stu .nm{font-size:30px;font-weight:700}.stu .v{font-size:40px;font-weight:800}
 .tag{display:inline-block;border-radius:999px;padding:6px 18px;font-size:26px;font-weight:700}
 svg{position:absolute;left:0;top:0}
 
-#bar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(2,6,23,.92);font-family:Num,Tel,sans-serif;z-index:5}
-#bar button{width:42px;height:42px;border-radius:12px;border:0;background:#1E293B;color:#fff;font-size:18px;cursor:pointer;flex-shrink:0}
-#bar button.main{background:#2563EB}
-#prog{flex:1;height:10px;border-radius:6px;background:#1E293B;position:relative;cursor:pointer}
-#prog i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#3B82F6,#8FB4FF);width:0}
-#prog b{position:absolute;top:-3px;width:2px;height:16px;background:#64748B}
-#lab{color:#CBD5E1;font-size:13px;min-width:64px;text-align:right}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(6, 11, 9,.92);font-family:Num,Tel,sans-serif;z-index:5}
+#bar button{width:42px;height:42px;border-radius:12px;border:0;background:#18241e;color:#fff;font-size:18px;cursor:pointer;flex-shrink:0}
+#bar button.main{background:#10ea79}
+#prog{flex:1;height:10px;border-radius:6px;background:#18241e;position:relative;cursor:pointer}
+#prog i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#25f484,#76f8b4);width:0}
+#prog b{position:absolute;top:-3px;width:2px;height:16px;background:#5b816c}
+#lab{color:#cddfd5;font-size:13px;min-width:64px;text-align:right}
 </style></head>
 <body><div id="stage"></div>
 <div id="bar"><button type="button" id="bPrev" aria-label="Previous scene">⏮</button><button type="button" class="main" id="bPlay" aria-label="Play or pause">⏸</button><button type="button" id="bNext" aria-label="Next scene">⏭</button><div id="prog"><i></i></div><span id="lab"></span></div>
@@ -82,18 +82,18 @@ const SCENES = [
   ${cards.map((c,i)=>`<div class="card abs" style="left:${150+i*560}px;top:470px;width:500px;${pop(t,1.2+i*.35)}">
      <div class="lbl t">${c[0]} <span style="opacity:.6">• ${c[1]}</span></div>
      <div class="big n ${c[2]}" style="margin-top:12px">${count(t,1.4+i*.35,1.6,c[3])}</div></div>`).join('')}
-  <div class="abs t" style="left:0;right:0;top:760px;text-align:center;font-size:30px;color:#94a3b8;opacity:${op(t,3)}">ఈ రోజు (${window.TODAY_LABEL}) యాప్ లెక్కలు</div>
+  <div class="abs t" style="left:0;right:0;top:760px;text-align:center;font-size:30px;color:#83ae97;opacity:${op(t,3)}">ఈ రోజు (${window.TODAY_LABEL}) యాప్ లెక్కలు</div>
   ${cap(t,4.2,'ఈ మూడు సంఖ్యలు ఎక్కడ నుండి వచ్చాయో ఇప్పుడు ఒక్కొక్కటిగా చూద్దాం')}`;
 }},
 // 2. The tree idea: student -> room -> hostel -> total
 { dur: 9, draw(t){
-  const lv = [['విద్యార్థి','ప్రతి విద్యార్థి అద్దె','#A78BFA',730],['గది','గదిలోని అందరి కూడిక','#60A5FA',545],['హాస్టల్','అన్ని గదుల కూడిక','#F59E0B',360],['మొత్తం','రెండు హాస్టళ్ల కూడిక','#4ADE80',175]];
+  const lv = [['విద్యార్థి','ప్రతి విద్యార్థి అద్దె','#A78BFA',730],['గది','గదిలోని అందరి కూడిక','#49f595',545],['హాస్టల్','అన్ని గదుల కూడిక','#F59E0B',360],['మొత్తం','రెండు హాస్టళ్ల కూడిక','#4ADE80',175]];
   let svg = `<svg width="${W}" height="${H}">`;
   for (let i=0;i<3;i++){ const k=p(t,1+i*1.1,.8); const y1=lv[i][3], y2=lv[i+1][3]+90;
     svg += `<line x1="960" y1="${y1}" x2="960" y2="${y1-(y1-y2)*k}" stroke="${lv[i+1][2]}" stroke-width="8" stroke-linecap="round"/>`; }
   svg += '</svg>';
   return svg + lv.map((l,i)=>`<div class="node t" style="left:610px;width:700px;top:${l[3]}px;border-color:${l[2]};background:rgba(255,255,255,.06);${pop(t,.4+i*1.1)}">
-      <div style="font-size:48px;font-weight:800;color:${l[2]}">${i+1}. ${l[0]}</div><div style="font-size:30px;color:#cbd5e1">${l[1]}</div></div>`).join('')
+      <div style="font-size:48px;font-weight:800;color:${l[2]}">${i+1}. ${l[0]}</div><div style="font-size:30px;color:#cddfd5">${l[1]}</div></div>`).join('')
     + `<div class="abs t" style="left:90px;top:120px;font-size:52px;font-weight:800;${pop(t,.1)}">వేరు నుండి చెట్టు పైకి 🌳</div>`
     + cap(t,5,'ప్రతి కార్డు ఇలానే వస్తుంది: విద్యార్థి → గది → హాస్టల్ → మొత్తం');
 }},
@@ -104,25 +104,25 @@ const SCENES = [
   const tot = roomTot(st,1);
   let svg = `<svg width="${W}" height="${H}">`;
   st.forEach((s,i)=>{ const x=x0+i*gap; const k=p(t,3.2+i*.3,.8);
-    svg += `<path d="M${x} 520 C ${x} 600, 960 600, 960 ${520+(170)*k}" stroke="#60A5FA" stroke-width="6" fill="none" opacity="${k}"/>`; });
+    svg += `<path d="M${x} 520 C ${x} 600, 960 600, 960 ${520+(170)*k}" stroke="#49f595" stroke-width="6" fill="none" opacity="${k}"/>`; });
   svg += '</svg>';
   return svg + `<div class="abs t" style="left:90px;top:110px;${pop(t,.1)}"><div style="font-size:52px;font-weight:800">ఉదాహరణ: ${EX.hostelTe} • ${EX.roomTe}</div>
       <div class="sub">${st.length} మంది విద్యార్థులు — ఒక్కొక్కరి అద్దె</div></div>`
    + st.map((s,i)=>`<div class="stu abs" style="left:${x0+i*gap-150}px;top:330px;${pop(t,.8+i*.5)}"><div class="nm">${s[0]}</div><div class="v n rent">${fmt(s[1])}</div></div>`).join('')
-   + `<div class="node" style="left:660px;width:600px;top:700px;border-color:#60A5FA;background:rgba(59,130,246,.15);${pop(t,4.2)}">
-        <div class="t" style="font-size:32px;color:#cbd5e1">${EX.roomTe} మొత్తం అద్దె</div>
-        <div class="n" style="font-size:36px;color:#cbd5e1;margin-top:6px">${st.map(s=>fmt(s[1])).join(' + ')}</div>
+   + `<div class="node" style="left:660px;width:600px;top:700px;border-color:#49f595;background:rgba(37, 244, 132,.15);${pop(t,4.2)}">
+        <div class="t" style="font-size:32px;color:#cddfd5">${EX.roomTe} మొత్తం అద్దె</div>
+        <div class="n" style="font-size:36px;color:#cddfd5;margin-top:6px">${st.map(s=>fmt(s[1])).join(' + ')}</div>
         <div class="n rent" style="font-size:64px;font-weight:800">= ${count(t,4.6,1.4,tot)}</div></div>`
    + cap(t,6.5,'ఒక గదిలో ఉన్న అందరి అద్దెలు కలిపితే → ఆ గది మొత్తం');
 }},
 // 4. Rooms -> hostels -> TOTAL RENT
-{ dur: 14, draw(t){ return treeScene(t,'rent','మొత్తం అద్దె (Total Rent)','#60A5FA',
+{ dur: 14, draw(t){ return treeScene(t,'rent','మొత్తం అద్దె (Total Rent)','#49f595',
    'అన్ని గదుల అద్దెలు కలిపితే హాస్టల్ మొత్తం; రెండు హాస్టళ్లు కలిపితే → మొత్తం అద్దె'); }},
 // 5. TOTAL PAID with the rule
 { dur: 16, draw(t){
   const tree = treeScene(t,'paid','చెల్లించినది (Total Paid)','#4ADE80','ప్రతి విద్యార్థి ఈ అద్దె నెలకు కట్టిన డబ్బు కలిపితే → చెల్లించినది', 9.5);
   const k = p(t,9.6,.5), out = 1;
-  const rule = `<div class="abs" style="left:0;top:0;width:${W}px;height:${H}px;background:rgba(7,19,48,${.97*k});opacity:${k}">
+  const rule = `<div class="abs" style="left:0;top:0;width:${W}px;height:${H}px;background:rgba(13, 25, 19,${.97*k});opacity:${k}">
      <div class="abs t" style="left:150px;top:140px;width:1620px">
        <div style="font-size:54px;font-weight:800;color:#4ADE80">ఏ డబ్బు "చెల్లించినది" లో వస్తుంది?</div>
        <div style="font-size:38px;line-height:1.7;margin-top:24px">
@@ -143,32 +143,32 @@ const SCENES = [
   const left = OVER.length ? `<div class="card" style="flex:1;${pop(t,9.8)}"><div style="font-size:34px">${OVER[0].name} (${OVER[0].where})</div>
           <div class="n" style="font-size:40px;margin-top:10px">అద్దె ${fmt(OVER[0].rent)} • కట్టినది ${fmt(OVER[0].paid)}</div>
           <div style="font-size:36px;margin-top:10px">బాకీ = <b class="n bal">₹0</b> (−${fmt(OVER[0].extra).slice(1)} కాదు)</div>
-          ${OVER.length > 1 ? `<div style="font-size:28px;margin-top:8px;color:#cbd5e1">ఇలా మొత్తం ${OVER.length} మంది అదనంగా కట్టారు</div>` : ''}</div>`
+          ${OVER.length > 1 ? `<div style="font-size:28px;margin-top:8px;color:#cddfd5">ఇలా మొత్తం ${OVER.length} మంది అదనంగా కట్టారు</div>` : ''}</div>`
     : `<div class="card" style="flex:1;${pop(t,9.8)}"><div style="font-size:36px;line-height:1.6">ఈ రోజు ఎవరూ అద్దె కంటే ఎక్కువ కట్టలేదు ✅<br>అందుకే లెక్క నేరుగా సరిపోతుంది.</div></div>`;
   const right = `<div class="card" style="flex:1;${pop(t,11)}"><div style="font-size:34px">అందుకే:</div>
           <div class="n" style="font-size:38px;margin-top:10px">${fmt(T.rent)} − ${fmt(T.paid)} = ${fmt(T.rent - T.paid)}</div>
           ${extra > 0 ? `<div class="n" style="font-size:38px;margin-top:6px">${fmt(T.rent - T.paid)} + ${fmt(extra)} (అదనం) = <b class="bal">${fmt(T.bal)}</b></div>`
                       : `<div class="n" style="font-size:38px;margin-top:6px">= బాకీ <b class="bal">${fmt(T.bal)}</b></div>`}</div>`;
-  const ex = `<div class="abs" style="left:0;top:0;width:${W}px;height:${H}px;background:rgba(7,19,48,${.97*k});opacity:${k}">
+  const ex = `<div class="abs" style="left:0;top:0;width:${W}px;height:${H}px;background:rgba(13, 25, 19,${.97*k});opacity:${k}">
     <div class="abs t" style="left:150px;top:110px;width:1620px">
       <div style="font-size:52px;font-weight:800;color:#F87171">బాకీ ఎప్పుడూ ₹0 కంటే తక్కువ కాదు</div>
       <div style="display:flex;gap:30px;margin-top:34px">${left}${right}</div>
-      <div style="font-size:36px;margin-top:34px;color:#cbd5e1;${pop(t,12.4)}">ఒకరు అదనంగా కట్టిన డబ్బు ఇంకొకరి బాకీ తీర్చదు. అందుకే బాకీని విద్యార్థి వారీగా లెక్కిస్తాం.</div>
+      <div style="font-size:36px;margin-top:34px;color:#cddfd5;${pop(t,12.4)}">ఒకరు అదనంగా కట్టిన డబ్బు ఇంకొకరి బాకీ తీర్చదు. అందుకే బాకీని విద్యార్థి వారీగా లెక్కిస్తాం.</div>
     </div></div>`;
   return tree + (t>9 ? ex : '');
 }},
 // 7. What happens next: the due-day timeline
 { dur: 13, draw(t){
-  const pts = [['29 అక్టో','రేపు జాబితా','#F59E0B','"Tomorrow" లో కనిపిస్తాడు'],['30 అక్టో','బాకీ జాబితా','#F87171','అద్దె రోజు → Due List'],['కట్టిన రోజు','చెల్లించాడు','#4ADE80','Due List నుండి తొలగిపోతాడు'],['30 నవం','మళ్లీ','#60A5FA','ప్రతి నెలా ఇదే']];
+  const pts = [['29 అక్టో','రేపు జాబితా','#F59E0B','"Tomorrow" లో కనిపిస్తాడు'],['30 అక్టో','బాకీ జాబితా','#F87171','అద్దె రోజు → Due List'],['కట్టిన రోజు','చెల్లించాడు','#4ADE80','Due List నుండి తొలగిపోతాడు'],['30 నవం','మళ్లీ','#49f595','ప్రతి నెలా ఇదే']];
   const k = p(t,1,6);
-  let s = `<svg width="${W}" height="${H}"><line x1="220" y1="560" x2="${220+1480*k}" y2="560" stroke="#94a3b8" stroke-width="8" stroke-linecap="round"/></svg>`;
+  let s = `<svg width="${W}" height="${H}"><line x1="220" y1="560" x2="${220+1480*k}" y2="560" stroke="#83ae97" stroke-width="8" stroke-linecap="round"/></svg>`;
   s += `<div class="abs t" style="left:90px;top:110px;${pop(t,.1)}"><div style="font-size:52px;font-weight:800">ఇక ముందు ఏమి జరుగుతుంది?</div>
         <div class="sub">ఉదా: 30వ తేదీన జాయిన్ అయిన విద్యార్థి (30 అక్టోబర్ 2026 నుండి ఈ నియమం)</div></div>`;
   pts.forEach((q,i)=>{ const x=220+i*493; const s0=1+i*1.5;
     s += `<div class="abs" style="left:${x-34}px;top:526px;width:68px;height:68px;border-radius:50%;background:${q[2]};${pop(t,s0)}"></div>
           <div class="abs t" style="left:${x-200}px;top:380px;width:400px;text-align:center;${pop(t,s0+.2)}"><div style="font-size:40px;font-weight:800;color:${q[2]}">${q[0]}</div></div>
-          <div class="abs t" style="left:${x-210}px;top:630px;width:420px;text-align:center;${pop(t,s0+.4)}"><div class="tag" style="background:${q[2]};color:#0b1220">${q[1]}</div>
-            <div style="font-size:30px;color:#e2e8f0;margin-top:14px">${q[3]}</div></div>`; });
+          <div class="abs t" style="left:${x-210}px;top:630px;width:420px;text-align:center;${pop(t,s0+.4)}"><div class="tag" style="background:${q[2]};color:#0a130e">${q[1]}</div>
+            <div style="font-size:30px;color:#e3efe8;margin-top:14px">${q[3]}</div></div>`; });
   return s + cap(t,8,'నెల మారినప్పుడు కాదు — ప్రతి విద్యార్థి తన జాయిన్ తేదీన మళ్లీ బాకీ అవుతాడు');
 }},
 // 8. Summary
@@ -176,7 +176,7 @@ const SCENES = [
   const rows = [['మొత్తం అద్దె','అందరి అద్దెలు కూడిక','rent'],['చెల్లించినది','ఈ అద్దె నెలకు కట్టినవి కూడిక','paid'],['బాకీ','ప్రతి విద్యార్థి (అద్దె − కట్టినది), ₹0 కంటే తక్కువ కాదు','bal']];
   return `<div class="abs t" style="left:0;right:0;top:120px;text-align:center;${pop(t,.1)}"><div class="title">గుర్తుంచుకోండి</div></div>`
    + rows.map((r,i)=>`<div class="card abs t" style="left:260px;width:1400px;top:${300+i*190}px;display:flex;justify-content:space-between;align-items:center;${pop(t,.8+i*.6)}">
-       <div style="font-size:46px;font-weight:800" class="${r[2]}">${r[0]}</div><div style="font-size:34px;color:#e2e8f0">${r[1]}</div></div>`).join('')
+       <div style="font-size:46px;font-weight:800" class="${r[2]}">${r[0]}</div><div style="font-size:34px;color:#e3efe8">${r[1]}</div></div>`).join('')
    + cap(t,3.6,'ఏ కార్డు మీద నొక్కినా → గది వారీగా పూర్తి లెక్క కనిపిస్తుంది');
 }},
 ];
@@ -202,7 +202,7 @@ function treeScene(t, key, title, color, caption, capEnd){
     svg += `<line x1="${x}" y1="${top}" x2="${x + (hx[r[0]]-x)*lk}" y2="${top - (top-542)*lk}" stroke="${color}" stroke-width="3" opacity="${.55*lk}"/>`;
     chips += `<div class="chip" style="left:${x-40}px;top:${top}px;width:80px;padding:8px 2px;${pop(t,s0)};${v>0?`border-color:${color}`:''}">
        <div class="r t" style="font-size:15px">${r[1].replace('Room ','రూమ్ ').replace('Hall','హాల్')}</div>
-       <div class="v n" style="font-size:19px;color:${v>0?color:'#94a3b8'}">${(v/1000).toFixed(v%1000?1:0)}K</div></div>`;
+       <div class="v n" style="font-size:19px;color:${v>0?color:'#83ae97'}">${(v/1000).toFixed(v%1000?1:0)}K</div></div>`;
   });
   const HO = {'Old Hostel': [H_OLD[key],'ఓల్డ్ హాస్టల్'], 'New Hostel': [H_NEW[key],'న్యూ హాస్టల్']};
   Object.entries(hx).forEach(([h,x])=>{
@@ -211,12 +211,12 @@ function treeScene(t, key, title, color, caption, capEnd){
   });
   svg += '</svg>';
   const hostels = Object.entries(hx).map(([h,x],i)=>`<div class="node" style="left:${x-220}px;width:440px;top:400px;border-color:${color};background:rgba(255,255,255,.07);${pop(t,4.1+i*.3)}">
-      <div class="t" style="font-size:32px;color:#e2e8f0">${HO[h][1]}</div><div class="n" style="font-size:52px;font-weight:800;color:${color}">${count(t,4.3+i*.3,1.3,HO[h][0])}</div></div>`).join('');
+      <div class="t" style="font-size:32px;color:#e3efe8">${HO[h][1]}</div><div class="n" style="font-size:52px;font-weight:800;color:${color}">${count(t,4.3+i*.3,1.3,HO[h][0])}</div></div>`).join('');
   const total = `<div class="node" style="left:560px;width:800px;top:150px;border-color:${color};background:rgba(255,255,255,.1);box-shadow:0 0 ${60*p(t,6.6,1)}px ${color};${pop(t,6.2)}">
-      <div class="t" style="font-size:36px;color:#e2e8f0">${title}</div>
-      <div class="n" style="font-size:30px;color:#cbd5e1">${fmt(HO['Old Hostel'][0])} + ${fmt(HO['New Hostel'][0])}</div>
+      <div class="t" style="font-size:36px;color:#e3efe8">${title}</div>
+      <div class="n" style="font-size:30px;color:#cddfd5">${fmt(HO['Old Hostel'][0])} + ${fmt(HO['New Hostel'][0])}</div>
       <div class="n" style="font-size:76px;font-weight:800;color:${color}">= ${count(t,6.4,1.4,HO['Old Hostel'][0]+HO['New Hostel'][0])}</div></div>`;
-  const legend = `<div class="abs t" style="left:120px;top:${top+110}px;font-size:26px;color:#94a3b8;${pop(t,1.6)}">↑ 21 గదులు (ఓల్డ్ 10 + న్యూ 10 + హాల్) — ప్రతి గది మొత్తం</div>`;
+  const legend = `<div class="abs t" style="left:120px;top:${top+110}px;font-size:26px;color:#83ae97;${pop(t,1.6)}">↑ 21 గదులు (ఓల్డ్ 10 + న్యూ 10 + హాల్) — ప్రతి గది మొత్తం</div>`;
   return svg + chips + legend + hostels + total + cap(t, 7.6, caption, capEnd);
 }
 

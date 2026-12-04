@@ -157,7 +157,7 @@
         const d = await api('/admin/api/bot/make-empty', { body: { student_id: m.id } });
         if (my !== token) return;
         if (!d.ok) { botSay(esc(d.error)); return backToMenu(); }
-        botSay(`Done ✅ <b>${esc(d.name)}</b> removed. ${esc(d.hostel)} ${esc(d.label)} now has <b>${d.vacant}</b> vacant bed${d.vacant === 1 ? '' : 's'} (${d.occupied}/${d.sharing}).<br><span style="color:#64748B;font-size:.8rem">Reload the dashboard to refresh the room list.</span>`);
+        botSay(`Done ✅ <b>${esc(d.name)}</b> removed. ${esc(d.hostel)} ${esc(d.label)} now has <b>${d.vacant}</b> vacant bed${d.vacant === 1 ? '' : 's'} (${d.occupied}/${d.sharing}).<br><span style="color:#5b816c;font-size:.8rem">Reload the dashboard to refresh the room list.</span>`);
         backToMenu();
       } },
       { label: 'Cancel', onClick: () => { botSay('Okay, nothing changed.'); backToMenu(); } },
@@ -184,7 +184,7 @@
           const u = await api('/admin/api/bot/rent/update', { body: { student_id: d.student_id, days: d.days, monthly_rent: d.monthly_rent } });
           if (my2 !== token) return;
           if (!u.ok) { botSay(esc(u.error)); return backToMenu(); }
-          botSay(`Updated ✅ <b>${esc(u.name)}</b>'s total rent is now <b>${rupee(u.total_rent)}</b> (balance ${rupee(u.balance)}).<br><span style="color:#64748B;font-size:.8rem">Reload the dashboard to see it in the list.</span>`);
+          botSay(`Updated ✅ <b>${esc(u.name)}</b>'s total rent is now <b>${rupee(u.total_rent)}</b> (balance ${rupee(u.balance)}).<br><span style="color:#5b816c;font-size:.8rem">Reload the dashboard to see it in the list.</span>`);
           backToMenu();
         } },
         { label: 'Don\'t update', onClick: () => { botSay('Okay, nothing was saved.'); backToMenu(); } },
@@ -222,7 +222,7 @@
     if (synth && d.speak) {
       const b = document.createElement('button');
       b.type = 'button'; b.title = 'Read aloud'; b.setAttribute('aria-label', 'Read aloud');
-      b.style.cssText = 'margin-left:.4rem;color:#1E3A8A;font-size:.8rem';
+      b.style.cssText = 'margin-left:.4rem;color:#19814d;font-size:.8rem';
       b.innerHTML = '<i class="fa-solid fa-volume-high"></i>';
       b.addEventListener('click', () => speak(d.speak, d.lang));
       node.appendChild(b);
@@ -291,7 +291,7 @@
     input.placeholder = 'Type or speak… / టైప్ చేయండి లేదా మాట్లాడండి…';
     input.inputMode = 'text';
     if (micBtn) micBtn.disabled = false;
-    botSay('Ask me in <b>English</b> or <b>తెలుగు</b>, for example:<br>• How many vacant rooms are available?<br>• ఎన్ని గదులు ఖాళీగా ఉన్నాయి?<br>• Shift Manohar from room 2 Old Hostel to room 3 Old Hostel<br><span style="color:#64748B;font-size:.8rem">Tap the mic to speak (choose EN / తె first). I always ask you to confirm before changing anything.</span>');
+    botSay('Ask me in <b>English</b> or <b>తెలుగు</b>, for example:<br>• How many vacant rooms are available?<br>• ఎన్ని గదులు ఖాళీగా ఉన్నాయి?<br>• Shift Manohar from room 2 Old Hostel to room 3 Old Hostel<br><span style="color:#5b816c;font-size:.8rem">Tap the mic to speak (choose EN / తె first). I always ask you to confirm before changing anything.</span>');
     chips([{ label: '<i class="fa-solid fa-list mr-1"></i> Back to menu', say: 'Back to menu', onClick: exitAssistant }]);
     setTimeout(() => input.focus(), 50);
   }
