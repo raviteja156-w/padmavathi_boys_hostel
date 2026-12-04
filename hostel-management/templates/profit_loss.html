@@ -7,27 +7,27 @@
 {% macro amt(v) %}{{ '' if v >= 0 else '−' }}₹{{ money.format(v|abs) }}{% endmacro %}
 <style>
   .ex-click { cursor:pointer; transition: background .15s, box-shadow .15s; }
-  .ex-click:hover { box-shadow:0 0 0 2px #C7D2FE; }
-  .ex-i { display:inline-flex; width:1.05rem; height:1.05rem; border-radius:50%; background:#E0E7FF; color:#3730A3; font-size:.62rem; font-weight:800;
+  .ex-click:hover { box-shadow:0 0 0 2px #ccf8e3; }
+  .ex-i { display:inline-flex; width:1.05rem; height:1.05rem; border-radius:50%; background:#e3fcf0; color:#2a996b; font-size:.62rem; font-weight:800;
           align-items:center; justify-content:center; margin-left:.3rem; vertical-align:middle; font-style:normal; }
   .ex-row.ex-click { padding:.2rem .35rem; margin:0 -.35rem; border-radius:.5rem; }
-  .ex-row.ex-click:hover { background:#EEF2FF; }
-  #exModal { position:fixed; inset:0; z-index:90; display:none; align-items:flex-end; justify-content:center; background:rgba(15,23,42,.55); padding:.6rem; }
+  .ex-row.ex-click:hover { background:#f0fdf7; }
+  #exModal { position:fixed; inset:0; z-index:90; display:none; align-items:flex-end; justify-content:center; background:rgba(14, 25, 19,.55); padding:.6rem; }
   #exModal.on { display:flex; }
-  #exBox { background:linear-gradient(145deg,#12284F,#0C1F40); border:1px solid rgba(148,170,210,.3); color:#F1F5FC; width:100%; max-width:34rem; max-height:86vh; overflow:auto; border-radius:1.2rem; padding:1.1rem 1.1rem 1.2rem; box-shadow:0 20px 50px rgba(0,0,0,.35); }
+  #exBox { background:linear-gradient(145deg,#162c20,#112219); border:1px solid rgba(126, 203, 162,.3); color:#f2fbf6; width:100%; max-width:34rem; max-height:86vh; overflow:auto; border-radius:1.2rem; padding:1.1rem 1.1rem 1.2rem; box-shadow:0 20px 50px rgba(0,0,0,.35); }
   @media (min-width:640px){ #exModal{ align-items:center; } }
-  .ex-sum { background:rgba(59,130,246,.2); border-radius:.8rem; padding:.7rem .8rem; font-weight:800; color:#DCE8FF; }
-  .ex-step { display:flex; gap:.6rem; margin:.55rem 0; font-size:.86rem; color:#C3D2EC; line-height:1.4; }
-  .ex-step .n { flex:0 0 1.5rem; height:1.5rem; border-radius:50%; background:#1E3A8A; color:#fff; font-weight:800; font-size:.72rem; display:flex; align-items:center; justify-content:center; }
+  .ex-sum { background:rgba(37, 244, 132,.2); border-radius:.8rem; padding:.7rem .8rem; font-weight:800; color:#e0fced; }
+  .ex-step { display:flex; gap:.6rem; margin:.55rem 0; font-size:.86rem; color:#c7e8d6; line-height:1.4; }
+  .ex-step .n { flex:0 0 1.5rem; height:1.5rem; border-radius:50%; background:#19814d; color:#fff; font-weight:800; font-size:.72rem; display:flex; align-items:center; justify-content:center; }
   .ex-step b { color:#fff; }
   .ex-warn { background:rgba(245,158,11,.16); border:1px solid rgba(252,211,77,.55); color:#FBD38D; border-radius:.8rem; padding:.6rem .75rem; font-size:.8rem; line-height:1.4; margin-top:.6rem; }
   .ex-ok { background:rgba(16,185,129,.15); border:1px solid rgba(110,231,168,.5); color:#9BF0C4; border-radius:.8rem; padding:.6rem .75rem; font-size:.8rem; line-height:1.4; margin-top:.6rem; }
   .ck-table { width:100%; font-size:.78rem; border-collapse:collapse; }
-  .ck-table th { text-align:left; color:#8CA2C6; font-weight:700; padding:.35rem .4rem; border-bottom:1px solid rgba(148,170,210,.3); position:sticky; top:0; background:#12284F; }
-  .ck-table td { padding:.35rem .4rem; border-bottom:1px solid rgba(148,170,210,.15); }
+  .ck-table th { text-align:left; color:#78bf99; font-weight:700; padding:.35rem .4rem; border-bottom:1px solid rgba(126, 203, 162,.3); position:sticky; top:0; background:#162c20; }
+  .ck-table td { padding:.35rem .4rem; border-bottom:1px solid rgba(126, 203, 162,.15); }
   .ck-table td.r, .ck-table th.r { text-align:right; }
   .ck-left { background:rgba(245,158,11,.18); }
-  .pill-late { background:#0EA5E9; color:#fff; font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; }
+  .pill-late { background:#0bd857; color:#fff; font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; }
   .pill-left { background:#F59E0B; color:#fff; font-size:.6rem; font-weight:800; border-radius:999px; padding:.05rem .4rem; margin-left:.3rem; }
 </style>
 <div class="max-w-3xl mx-auto animate-slide-up">
@@ -148,7 +148,7 @@
       {% for p in detail.payments %}
         <tr class="{{ 'ck-left' if p.left }}">
           <td>{{ loop.index }}</td><td>{{ p.date[8:10] }}-{{ p.date[5:7] }}{% if p.late or p.early %}-{{ p.date[2:4] }}{% endif %}</td>
-          <td>{{ p.name }}{% if p.left %}<span class="pill-left">LEFT</span>{% endif %}{% if p.late %}<span class="pill-late">PAID LATE</span>{% endif %}{% if p.early %}<span class="pill-late" style="background:#6366F1">EARLIER</span>{% endif %}{% if p.marked %}<span class="pill-late" style="background:#7C3AED">MARKED BY ADMIN</span>{% endif %}</td>
+          <td>{{ p.name }}{% if p.left %}<span class="pill-left">LEFT</span>{% endif %}{% if p.late %}<span class="pill-late">PAID LATE</span>{% endif %}{% if p.early %}<span class="pill-late" style="background:#46f3a8">EARLIER</span>{% endif %}{% if p.marked %}<span class="pill-late" style="background:#7C3AED">MARKED BY ADMIN</span>{% endif %}</td>
           <td>{{ p.hostel|replace(' Hostel','') }} · {{ p.room }}</td><td>{{ p.mode }}</td><td class="r"><b>₹{{ money.format(p.amount) }}</b></td>
         </tr>
       {% else %}
@@ -194,7 +194,7 @@
   </a>
 
   <!-- MONTH-END NOTE -->
-  <div class="card p-4 mb-4 text-xs text-slate-600 leading-relaxed" style="border-left:4px solid #6366F1">
+  <div class="card p-4 mb-4 text-xs text-slate-600 leading-relaxed" style="border-left:4px solid #46f3a8">
     <b class="text-slate-800"><i class="fa-solid fa-calendar-check mr-1 text-primary"></i>Month-end: what changes when Delete All Data is (or is not) run</b>
     <ul class="list-disc ml-5 mt-1 space-y-0.5">
       <li><b>Rent is counted in the month it was paid FOR.</b> A {{ r.label }} rent paid in the next month is added to {{ r.label }} here and is never counted in the next month’s Dashboard. So this figure can still grow while {{ r.label }}’s dues are being paid.</li>
@@ -296,8 +296,8 @@
 <div id="exModal" role="dialog" aria-modal="true" aria-labelledby="exTitle">
   <div id="exBox">
     <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.6rem">
-      <h3 id="exTitle" style="flex:1;font-weight:800;font-size:1.05rem;color:#F1F5FC"></h3>
-      <button type="button" id="exClose" aria-label="Close" style="width:2.2rem;height:2.2rem;border-radius:50%;background:rgba(148,170,210,.25);color:#fff;border:0;font-size:1rem">✕</button>
+      <h3 id="exTitle" style="flex:1;font-weight:800;font-size:1.05rem;color:#f2fbf6"></h3>
+      <button type="button" id="exClose" aria-label="Close" style="width:2.2rem;height:2.2rem;border-radius:50%;background:rgba(126, 203, 162,.25);color:#fff;border:0;font-size:1rem">✕</button>
     </div>
     <div id="exBody"></div>
   </div>

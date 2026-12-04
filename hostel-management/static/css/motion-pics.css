@@ -4,8 +4,8 @@
 .mp-collage{ display:grid; gap:.7rem; }
 .mp-row{ display:grid; grid-template-columns:1fr 1fr; gap:.7rem; }
 @media (max-width:560px){ .mp-row{ grid-template-columns:1fr; } }
-.mp-stage{ position:relative; width:100%; overflow:hidden; border-radius:1.1rem; border:1px solid rgba(148,170,210,.34);
-  background:#0B1B36; box-shadow:0 1px 0 rgba(255,255,255,.1) inset,0 4px 0 rgba(0,0,0,.4),0 18px 34px rgba(0,0,0,.55); }
+.mp-stage{ position:relative; width:100%; overflow:hidden; border-radius:1.1rem; border:1px solid rgba(126, 203, 162,.34);
+  background:#0f1d16; box-shadow:0 1px 0 rgba(255,255,255,.1) inset,0 4px 0 rgba(0,0,0,.4),0 18px 34px rgba(0,0,0,.55); }
 .mp-zoom{ position:absolute; inset:0; transform-origin:50% 60%; animation:mpZoom 22s ease-in-out infinite alternate; }
 .mp-mess .mp-zoom{ animation-delay:-6s; } .mp-bedroom .mp-zoom{ animation-delay:-12s; }
 @keyframes mpZoom{ from{ transform:scale(1) translate3d(0,0,0) } to{ transform:scale(1.06) translate3d(-.8%,-.6%,0) } }
@@ -46,7 +46,7 @@
 @media (prefers-reduced-motion:reduce){ .mp-stage *{ animation:none !important } }
 
 /* dashboard hero: greeting on navy, moving pictures under it */
-.hostel-hero.hero-pics{ display:block !important; background:linear-gradient(145deg,#12284F,#0C1F40) !important; padding:1.1rem 1.1rem 1.2rem; min-height:0 !important; }
+.hostel-hero.hero-pics{ display:block !important; background:linear-gradient(145deg,#162c20,#112219) !important; padding:1.1rem 1.1rem 1.2rem; min-height:0 !important; }
 .hostel-hero.hero-pics .hero-text{ max-width:100% !important; padding:.2rem .3rem 1rem !important; }
 .hostel-hero.hero-pics .hero-title{ font-size:1.7rem; }
 @media (min-width:768px){ .hostel-hero.hero-pics .hero-title{ font-size:2.1rem; } }

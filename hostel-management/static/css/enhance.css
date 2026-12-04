@@ -4,7 +4,7 @@ a, button, input, select, textarea, label, summary, [role="button"] { touch-acti
 img { content-visibility: auto; }
 
 /* extra hero chips */
-.hchip-blue i { color: #93C5FD; }
+.hchip-blue i { color: #78f8b0; }
 .hchip-tour { cursor: pointer; border: 1px dashed rgba(255,255,255,.55) !important; font-family: inherit; }
 .hchip-tour i { color: #FDE68A; }
 
@@ -23,22 +23,22 @@ img { content-visibility: auto; }
 /* ===================== Acknowledgement toasts (icon + title + message) ===================== */
 #toastContainer { z-index: 90; pointer-events: none; }
 #toastContainer .toast.ack { pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: .7rem;
-  width: min(24rem, 100%); padding: .7rem .8rem .8rem .7rem; border-radius: 1rem; background: #fff !important; color: #0F172A !important;
-  border: 1px solid #E2E8F0 !important; box-shadow: 0 14px 34px rgba(15,23,42,.28) !important; animation: ackin .22s cubic-bezier(.2,.9,.3,1.2); }
+  width: min(24rem, 100%); padding: .7rem .8rem .8rem .7rem; border-radius: 1rem; background: #fff !important; color: #0e1913 !important;
+  border: 1px solid #e3efe8 !important; box-shadow: 0 14px 34px rgba(14, 25, 19,.28) !important; animation: ackin .22s cubic-bezier(.2,.9,.3,1.2); }
 @keyframes ackin { from { transform: translateX(24px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
 .ack .ack-ico { width: 2.5rem; height: 2.5rem; flex: 0 0 2.5rem; border-radius: .8rem; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; color: #fff; }
 .ack .ack-ico i { animation: ackpop .35s .08s both cubic-bezier(.2,.9,.3,1.4); }
 @keyframes ackpop { from { transform: scale(.3) rotate(-25deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .ack .ack-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; flex: 1; }
 .ack .ack-txt b { font-size: .92rem; font-weight: 800; }
-.ack .ack-txt span { font-size: .8rem; color: #475569; overflow-wrap: anywhere; }
-.ack .toast-close { margin-left: .2rem; color: #94A3B8; cursor: pointer; padding: .35rem; align-self: flex-start; }
+.ack .ack-txt span { font-size: .8rem; color: #41614f; overflow-wrap: anywhere; }
+.ack .toast-close { margin-left: .2rem; color: #83ae97; cursor: pointer; padding: .35rem; align-self: flex-start; }
 .ack .ack-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; transform-origin: left; animation: ackbar linear forwards; }
 @keyframes ackbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .ack-success .ack-ico, .ack-success .ack-bar { background: #16A34A; }
 .ack-delete  .ack-ico, .ack-delete  .ack-bar { background: #EA580C; }
 .ack-warning .ack-ico, .ack-warning .ack-bar { background: #CA8A04; }
-.ack-info    .ack-ico, .ack-info    .ack-bar { background: #2563EB; }
+.ack-info    .ack-ico, .ack-info    .ack-bar { background: #10ea79; }
 .ack-error   .ack-ico, .ack-error   .ack-bar { background: #DC2626; }
 .ack-error { border-color: #FECACA !important; }
 @media (prefers-reduced-motion: reduce) { #toastContainer .toast.ack, .ack .ack-ico i { animation: none; } }
@@ -48,12 +48,12 @@ img { content-visibility: auto; }
   padding: 0 .6rem calc(.6rem + env(safe-area-inset-bottom, 0px)); pointer-events: none; }
 .tour-wrap[hidden] { display: none; }
 .tour-wrap > * { pointer-events: auto; }
-.tour-char { width: 8.4rem; flex: 0 0 8.4rem; margin-bottom: -.2rem; filter: drop-shadow(0 8px 10px rgba(15,23,42,.25)); }
+.tour-char { width: 8.4rem; flex: 0 0 8.4rem; margin-bottom: -.2rem; filter: drop-shadow(0 8px 10px rgba(14, 25, 19,.25)); }
 .tour-char svg { width: 100%; height: auto; display: block; overflow: visible; }
 .tour-panel { position: relative; width: min(30rem, calc(100vw - 9.5rem)); max-height: 76vh; display: flex; flex-direction: column; overflow: hidden;
-  background: #fff; border-radius: 1.1rem; box-shadow: 0 18px 50px rgba(15,23,42,.38); border: 1px solid #E2E8F0; animation: tourin .12s ease-out; }
+  background: #fff; border-radius: 1.1rem; box-shadow: 0 18px 50px rgba(14, 25, 19,.38); border: 1px solid #e3efe8; animation: tourin .12s ease-out; }
 @keyframes tourin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
-.tour-head { display: flex; align-items: center; gap: .6rem; padding: .65rem .8rem; color: #fff; background: linear-gradient(135deg,#1E3A8A,#4F46E5); }
+.tour-head { display: flex; align-items: center; gap: .6rem; padding: .65rem .8rem; color: #fff; background: linear-gradient(135deg,#19814d,#2de69b); }
 .tour-head .t-ico { width: 2rem; height: 2rem; border-radius: .6rem; background: rgba(255,255,255,.2); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .tour-head .t-title { font-weight: 800; font-size: .95rem; line-height: 1.15; }
 .tour-head .t-sub { font-size: .68rem; opacity: .85; }
@@ -67,23 +67,23 @@ img { content-visibility: auto; }
   font-family: 'AppTelugu', 'Noto Sans Telugu', 'Gautami', 'Nirmala UI', system-ui, sans-serif; }
 .tour-say .tour-nov { display: block; margin-top: .25rem; font-size: .72rem; font-weight: 600; color: #B45309; font-family: system-ui, sans-serif; }
 .tour-body { padding: .75rem .9rem; overflow-y: auto; -webkit-overflow-scrolling: touch; font-size: .86rem; min-height: 4rem; }
-.tour-big { font-size: 1.9rem; font-weight: 800; line-height: 1; color: #1E3A8A; }
-.tour-big small { font-size: .78rem; font-weight: 700; color: #64748B; margin-left: .35rem; }
+.tour-big { font-size: 1.9rem; font-weight: 800; line-height: 1; color: #19814d; }
+.tour-big small { font-size: .78rem; font-weight: 700; color: #5b816c; margin-left: .35rem; }
 .tour-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
-.tour-chip { font-size: .72rem; font-weight: 700; padding: .25rem .6rem; border-radius: 999px; background: #EEF2FF; color: #3730A3; }
+.tour-chip { font-size: .72rem; font-weight: 700; padding: .25rem .6rem; border-radius: 999px; background: #f0fdf7; color: #2a996b; }
 .tour-chip.g { background: #DCFCE7; color: #166534; } .tour-chip.r { background: #FEE2E2; color: #991B1B; } .tour-chip.a { background: #FEF3C7; color: #92400E; }
 .tour-list { list-style: none; margin: .4rem 0 0; padding: 0; }
-.tour-list li { display: flex; justify-content: space-between; gap: .6rem; padding: .42rem 0; border-top: 1px solid #F1F5F9; }
+.tour-list li { display: flex; justify-content: space-between; gap: .6rem; padding: .42rem 0; border-top: 1px solid #f2f8f5; }
 .tour-list li:first-child { border-top: 0; }
-.tour-list .n { font-weight: 700; min-width: 0; overflow-wrap: anywhere; } .tour-list .m { font-size: .72rem; color: #64748B; }
+.tour-list .n { font-weight: 700; min-width: 0; overflow-wrap: anywhere; } .tour-list .m { font-size: .72rem; color: #5b816c; }
 .tour-list .r { text-align: right; font-weight: 700; flex-shrink: 0; font-size: .78rem; }
-.tour-empty { color: #64748B; padding: .5rem 0; }
-.tour-skel { height: 1rem; border-radius: .4rem; background: linear-gradient(90deg,#F1F5F9,#E2E8F0,#F1F5F9); background-size: 200% 100%; animation: tskel 1s linear infinite; margin: .5rem 0; }
+.tour-empty { color: #5b816c; padding: .5rem 0; }
+.tour-skel { height: 1rem; border-radius: .4rem; background: linear-gradient(90deg,#f2f8f5,#e3efe8,#f2f8f5); background-size: 200% 100%; animation: tskel 1s linear infinite; margin: .5rem 0; }
 @keyframes tskel { to { background-position: -200% 0; } }
-.tour-foot { display: flex; flex-wrap: wrap; gap: .4rem; padding: .6rem .7rem; border-top: 1px solid #E2E8F0; background: #F8FAFC; }
-.tour-btn { flex: 1 1 auto; min-height: 44px; padding: .45rem .7rem; border-radius: .8rem; border: 1px solid #CBD5E1; background: #fff; color: #0F172A;
+.tour-foot { display: flex; flex-wrap: wrap; gap: .4rem; padding: .6rem .7rem; border-top: 1px solid #e3efe8; background: #f8fcfa; }
+.tour-btn { flex: 1 1 auto; min-height: 44px; padding: .45rem .7rem; border-radius: .8rem; border: 1px solid #cddfd5; background: #fff; color: #0e1913;
   font-weight: 700; font-size: .82rem; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; cursor: pointer; }
-.tour-btn.pri { background: #1E3A8A; border-color: #1E3A8A; color: #fff; }
+.tour-btn.pri { background: #19814d; border-color: #19814d; color: #fff; }
 .tour-btn.warn { background: #FEF3C7; border-color: #FCD34D; color: #92400E; }
 .tour-btn.go { background: #DCFCE7; border-color: #86EFAC; color: #166534; }
 .tour-btn[disabled] { opacity: .45; cursor: default; }
@@ -95,7 +95,7 @@ body.tour-open main { padding-bottom: 22rem !important; }
 .tour-mini[hidden] { display: none; }
 .tour-mini .tour-char { width: 3.6rem; flex-basis: 3.6rem; margin: 0; }
 .tour-mini .mini-btns { display: flex; flex-direction: column; gap: .35rem; }
-.tour-mini button { border: 0; border-radius: 999px; min-height: 2.4rem; padding: 0 .9rem; font-weight: 800; font-size: .8rem; color: #fff; display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; box-shadow: 0 8px 20px rgba(15,23,42,.35); }
+.tour-mini button { border: 0; border-radius: 999px; min-height: 2.4rem; padding: 0 .9rem; font-weight: 800; font-size: .8rem; color: #fff; display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; box-shadow: 0 8px 20px rgba(14, 25, 19,.35); }
 .tour-mini .m-resume { background: linear-gradient(135deg,#16A34A,#15803D); }
 .tour-mini .m-quit { background: #DC2626; }
 
@@ -131,3 +131,107 @@ body.tour-open main { padding-bottom: 22rem !important; }
 .room-block:not(.room-collapsed) .room-chev { transform: rotate(90deg); }
 .room-owe { margin-left: .4rem; font-size: .7rem; font-weight: 700; padding: .1rem .45rem; border-radius: 999px;
   background: #FEE2E2; color: #B91C1C; }
+
+
+/* ===== Hostel building photo behind the dashboard greeting (green theme) ===== */
+.hostel-hero .hero-text { position: relative; isolation: isolate; }
+.hostel-hero .hero-text::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: -0.2rem; right: -0.3rem; height: 10.5rem; width: 78%;
+  background: url('../images/hostel-building.jpg') right top / cover no-repeat;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.6) 30%, #000 60%), linear-gradient(to bottom, #000 55%, transparent 100%);
+  -webkit-mask-composite: source-in;
+          mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.6) 30%, #000 60%), linear-gradient(to bottom, #000 55%, transparent 100%);
+          mask-composite: intersect;
+  border-radius: 1rem; opacity: 1; filter: brightness(1.25) saturate(1.1);
+}
+
+
+/* =====================================================================
+   BLACK THEME: whole background black, cards transparent with a thin green
+   line (no glass / blur), the same green for buttons and icons, and text that
+   reads clearly on black. (Loaded last, so it wins over the older themes.)
+   ===================================================================== */
+:root{
+  --n950:#000; --n900:#000; --n850:#000; --n800:#000;
+  --card:transparent; --card-a:transparent; --card-b:transparent;
+  --line:rgba(34,197,94,.38); --line2:rgba(34,197,94,.55);
+  --txt:#ffffff; --txt2:#e8f5ec; --txt3:#c3d9cb;
+  --link:#4ade80;
+}
+html, body { background:#000 !important; }
+*, *::before, *::after { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+
+/* top bar, side menu, footer, pop-ups: solid black (they sit on top of the page) */
+.app-nav, #mobileMenu, .admin-sidebar, footer, .save-bar,
+.modal-box, .sheet, .bot-panel, .ub-panel, .ab-panel, .tour-panel, .toast, .notif, .sheet-head, .sheet-foot,
+.bot-head, .ub-head, .ub-foot, .tour-head, .tour-foot, #quickEditModal > div {
+  background:#000 !important; background-image:none !important;
+}
+.app-nav { border-bottom:1px solid var(--line2) !important; box-shadow:none !important; }
+.admin-sidebar { border-right:1px solid var(--line2) !important; }
+footer { border-color:var(--line) !important; }
+
+/* every card / tile / panel: transparent, thin green line, no glow */
+.card, .mini-stat, .room-card, .room-header, .tile, .action-tile, .stat-card, .sec-card, .ch-card, .ch-head, .ch-tile,
+.ai-card, .hostel-hero, .summary-card, .metric, .money-tile, .mp-card, .mp-hero, .student-card, .pause-card,
+.adjust-card, .feature-card, .hostel-card, .success-card, .empty-state, .due-sum, .bulk-row, .ent-row, .stu-row,
+.upload-box, .kv, .month-choice, .mc-opt, .hostel-title, details.ent, .exp-grid,
+.bg-white, .bg-slate-50, .bg-slate-100, .bg-gray-50, .bg-gray-100, .bg-blue-50, .bg-indigo-50, .bg-amber-50,
+.bg-green-50, .bg-red-50, .bg-orange-50, .bg-teal-50, .bg-violet-50, .bg-emerald-50, .bg-yellow-50, .bg-rose-50, .bg-purple-50 {
+  background:transparent !important; background-image:none !important; box-shadow:none !important;
+  border-color:var(--line) !important;
+}
+.card, .mini-stat, .room-card, .tile, .action-tile, .stat-card, .sec-card, .ch-card, .ai-card, .summary-card,
+.money-tile, .mp-card, .student-card, .pause-card, .adjust-card, .feature-card, .hostel-card, .due-sum {
+  border:1px solid var(--line) !important;
+}
+.hostel-hero { border:1px solid var(--line) !important; }
+thead, th, tr, summary, .ex-tab:not(.on-exp), .hchip, .late-badge, .rooms-all,
+.btn-outline, .btn-edit, .cat-chip:not(.bg-primary), .ea-chip:not(.on), .sb-link:not(.active) {
+  background:transparent !important; background-image:none !important;
+}
+.btn-outline, .btn-edit, .hchip, .late-badge, .ex-tab, .rooms-all, .cat-chip { border:1px solid var(--line2) !important; box-shadow:none !important; }
+.btn-outline, .btn-edit, .ea-chip:not(.on), .sb-link:not(.active) { color:#fff !important; }
+.btn-delete { background:transparent !important; background-image:none !important; border:1px solid rgba(248,113,113,.6) !important; color:#fca5a5 !important; }
+
+/* text boxes: black with a green line, white text */
+.form-input, input, select, textarea { background:#000 !important; color:#fff !important; border-color:var(--line2) !important; }
+.form-input::placeholder, input::placeholder, textarea::placeholder { color:#9db8a8 !important; }
+select option { background:#000; color:#fff; }
+
+/* ---- clear, readable text on black ---- */
+body, .text-slate-600, .text-slate-700, .text-slate-800, .text-slate-900,
+.text-gray-600, .text-gray-700, .text-gray-800, .text-gray-900, .form-label, .tile-label, .metric-label { color:#f4fbf6 !important; }
+.text-slate-300, .text-slate-400, .text-slate-500, .text-gray-300, .text-gray-400, .text-gray-500,
+.due-sub, .metric-sub, .hero-sub, .tier { color:#c3d9cb !important; }
+.text-primary, .text-success, .text-green-600, .text-green-700, .text-green-800, .text-teal-600, .text-teal-700,
+.text-blue-600, .text-blue-700, .text-blue-800, .text-indigo-600, .text-indigo-700 { color:#4ade80 !important; }
+.text-danger, .text-red-500, .text-red-600, .text-red-700, .text-red-800 { color:#f87171 !important; }
+.text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800, .text-orange-600, .text-orange-700, .text-yellow-700 { color:#fbbf24 !important; }
+.text-violet-600, .text-violet-700, .text-purple-600, .text-purple-700 { color:#c4b5fd !important; }
+.text-indigo-100, .text-indigo-200, .text-blue-100 { color:#d9f5e3 !important; }
+a.underline, .hover\:underline:hover { color:#4ade80; }
+
+
+/* black theme - stronger versions for the few older rules that are more specific */
+html body .room-header, html body .action-tile, html body .btn-outline, html body tr, html body thead,
+html body .hostel-hero, html body section.hostel-hero {
+  background:transparent !important; background-image:none !important; box-shadow:none !important;
+}
+html body .action-tile { border:1px solid var(--line) !important; }
+html body .btn-outline { border:1px solid var(--line2) !important; color:#fff !important; }
+html body .room-owe { background:transparent !important; color:#fca5a5 !important; border:1px solid rgba(248,113,113,.6) !important; }
+html body label.opt, html body .ai-btn { color:#f4fbf6 !important; }
+html body .ai-btn { background:transparent !important; border:1px solid var(--line2) !important; }
+html body div.t, html body div.t b { color:#4ade80 !important; }
+
+html body .dash-v3 .room-block .room-header, html body .dash-v3 .action-tile, html body .dash-v3 .tile,
+html body .dash-v3 a.tile[class*="tone-"], html body .dash-v3 > section:not(.hostel-hero) {
+  background:transparent !important; background-image:none !important; box-shadow:none !important;
+  border:1px solid var(--line) !important; color:#fff !important;
+}
+html body .dash-v3 .room-block .room-header { border-color:var(--line2) !important; }
+html body .occupancy-badge { background:transparent !important; color:#bbf7d0 !important; border:1px solid var(--line2) !important; }
+
+html body .dash-v3 .room-block[data-hostel] .room-header.room-toggle { background:transparent !important; background-image:none !important; color:#fff !important; border:1px solid var(--line2) !important; }

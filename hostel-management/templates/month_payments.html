@@ -2,30 +2,30 @@
 {% block title %}This Month Payments — Padmavathi Boys hostel{% endblock %}
 {% block content %}
 <style>
-  .mp-hero{background:linear-gradient(135deg,#0a1f44,#1E3A8A 60%,#2f5bd0);color:#fff;border-radius:22px;padding:18px;position:relative;overflow:hidden}
+  .mp-hero{background:linear-gradient(135deg,#12231a,#19814d 60%,#28c374);color:#fff;border-radius:22px;padding:18px;position:relative;overflow:hidden}
   .mp-hero .bgi{position:absolute;font-size:70px;opacity:.08;right:-6px;top:-8px;animation:mpfloat 6s ease-in-out infinite}
   @keyframes mpfloat{50%{transform:translateY(10px) rotate(8deg)}}
   .mp-tabs{display:flex;gap:8px;margin:14px 0}
-  .mp-tabs a{flex:1;text-align:center;padding:10px 6px;border-radius:12px;font-weight:700;font-size:14px;border:1px solid #cbd5e1;background:#fff;color:#1E3A8A}
-  .mp-tabs a.on{background:#1E3A8A;color:#fff;border-color:#1E3A8A}
+  .mp-tabs a{flex:1;text-align:center;padding:10px 6px;border-radius:12px;font-weight:700;font-size:14px;border:1px solid #cddfd5;background:#fff;color:#19814d}
+  .mp-tabs a.on{background:#19814d;color:#fff;border-color:#19814d}
   .mp-stage{touch-action:pan-y;user-select:none;overflow:hidden;padding:4px}
-  .mp-card{background:#fff;border-radius:22px;padding:18px;box-shadow:0 12px 28px rgba(10,31,68,.18);border-top:8px solid #1E3A8A;transition:transform .25s,opacity .25s}
-  .mp-card.old{border-top-color:#F59E0B}.mp-card.new{border-top-color:#3B82F6}
+  .mp-card{background:#fff;border-radius:22px;padding:18px;box-shadow:0 12px 28px rgba(18, 35, 26,.18);border-top:8px solid #19814d;transition:transform .25s,opacity .25s}
+  .mp-card.old{border-top-color:#F59E0B}.mp-card.new{border-top-color:#25f484}
   .mp-out-l{transform:translateX(-110%) rotate(-6deg);opacity:0}.mp-out-r{transform:translateX(110%) rotate(6deg);opacity:0}
   .mp-in-r{animation:mpinr .3s}.mp-in-l{animation:mpinl .3s}
   @keyframes mpinr{from{transform:translateX(100%);opacity:0}}@keyframes mpinl{from{transform:translateX(-100%);opacity:0}}
-  .mp-avatar{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,#1E3A8A,#3B82F6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;animation:mpbob 2s ease-in-out infinite}
+  .mp-avatar{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,#19814d,#25f484);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;animation:mpbob 2s ease-in-out infinite}
   @keyframes mpbob{50%{transform:translateY(-5px)}}
-  .mp-row{display:flex;justify-content:space-between;gap:10px;align-items:center;background:#eef3fb;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:14px}
-  .mp-row span:first-child{font-weight:700;color:#1E3A8A;white-space:nowrap}
-  .mp-row span:last-child{text-align:right;color:#0f172a}
+  .mp-row{display:flex;justify-content:space-between;gap:10px;align-items:center;background:#effaf4;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:14px}
+  .mp-row span:first-child{font-weight:700;color:#19814d;white-space:nowrap}
+  .mp-row span:last-child{text-align:right;color:#0e1913}
   .mp-money{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
   .mp-m{border-radius:14px;padding:10px 4px;text-align:center;color:#fff;font-size:11px}
   .mp-m b{display:block;font-size:17px}
   .mp-nav{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
-  .mp-nav button{width:58px;height:58px;border-radius:50%;border:0;background:#1E3A8A;color:#fff;font-size:22px;box-shadow:0 6px 14px rgba(30,58,138,.4);cursor:pointer;transition:.15s}
+  .mp-nav button{width:58px;height:58px;border-radius:50%;border:0;background:#19814d;color:#fff;font-size:22px;box-shadow:0 6px 14px rgba(25, 129, 77,.4);cursor:pointer;transition:.15s}
   .mp-nav button:active{transform:scale(.9)}
-  .mp-hint{text-align:center;color:#64748b;font-size:12px;margin-top:8px;animation:mppulse 2.4s infinite}
+  .mp-hint{text-align:center;color:#5b816c;font-size:12px;margin-top:8px;animation:mppulse 2.4s infinite}
   @keyframes mppulse{50%{opacity:.5}}
   #mpToast{position:fixed;left:50%;top:76px;transform:translate(-50%,-160px);z-index:80;padding:12px 20px;border-radius:30px;color:#fff;font-weight:700;font-size:14px;box-shadow:0 8px 20px rgba(0,0,0,.3);transition:transform .4s cubic-bezier(.3,1.6,.5,1);text-align:center;max-width:92%}
   #mpToast.show{transform:translate(-50%,0)}
@@ -171,17 +171,17 @@
     return '<div class="mp-card '+(old?'old':'new')+'" id="mpCard">'+
       '<div class="flex items-center gap-3"><div class="mp-avatar"><i class="fa-solid fa-user-graduate"></i></div>'+
       '<div class="min-w-0"><h2 class="text-lg font-bold text-slate-800 truncate">'+esc(p.name)+'</h2>'+
-      '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full text-white" style="background:'+(old?'#D97706':'#2563EB')+'"><i class="fa-solid '+(old?'fa-house':'fa-city')+' mr-1"></i>'+esc(p.hostel)+'</span></div></div>'+
+      '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full text-white" style="background:'+(old?'#D97706':'#10ea79')+'"><i class="fa-solid '+(old?'fa-house':'fa-city')+' mr-1"></i>'+esc(p.hostel)+'</span></div></div>'+
       '<div class="mp-row"><span><i class="fa-solid fa-door-open mr-1"></i>Room No</span><span>'+esc(p.room)+'</span></div>'+
       '<div class="mp-row"><span><i class="fa-solid fa-phone mr-1"></i>Contact</span><span>'+esc(p.contact)+'</span></div>'+
-      '<div class="mp-money"><div class="mp-m" style="background:linear-gradient(135deg,#1E3A8A,#0a1f44)"><i class="fa-solid fa-indian-rupee-sign"></i> Total Rent<b>'+inr(p.total_rent)+'</b></div>'+
-      '<div class="mp-m" style="background:linear-gradient(135deg,#1B3A78,#0F2552)"><i class="fa-solid fa-circle-check"></i> Amount Paid<b>'+inr(p.amount_paid)+'</b></div>'+
-      '<div class="mp-m" style="background:linear-gradient(135deg,'+(p.balance>0?'#1B3A78,#0F2552':'#1B3A78,#0F2552')+')"><i class="fa-solid fa-hourglass-half"></i> Balance<b>'+inr(p.balance)+'</b></div></div>'+
+      '<div class="mp-money"><div class="mp-m" style="background:linear-gradient(135deg,#19814d,#12231a)"><i class="fa-solid fa-indian-rupee-sign"></i> Total Rent<b>'+inr(p.total_rent)+'</b></div>'+
+      '<div class="mp-m" style="background:linear-gradient(135deg,#214231,#162c20)"><i class="fa-solid fa-circle-check"></i> Amount Paid<b>'+inr(p.amount_paid)+'</b></div>'+
+      '<div class="mp-m" style="background:linear-gradient(135deg,'+(p.balance>0?'#214231,#162c20':'#214231,#162c20')+')"><i class="fa-solid fa-hourglass-half"></i> Balance<b>'+inr(p.balance)+'</b></div></div>'+
       '<div class="mp-row"><span><i class="fa-solid fa-hand-holding-dollar mr-1"></i>Paid To</span><span>'+(esc(p.paid_to)||'—')+'</span></div>'+
       '<div class="mp-row"><span><i class="fa-solid '+modeIcon+' mr-1"></i>Online / Cash</span><span>'+esc(mode)+'</span></div>'+
       (p.payment_date?'<div class="mp-row"><span><i class="fa-solid fa-calendar-check mr-1"></i>Paid On</span><span>'+esc(p.payment_date)+'</span></div>':'')+
       (p.since?'<div class="mp-row"><span><i class="fa-solid fa-calendar-days mr-1"></i>Rent month from</span><span>'+esc(p.since)+'</span></div>':'')+
-      (p.old_balance>0?'<div class="mp-row" style="background:#ede9fe"><span style="color:#6d28d9"><i class="fa-solid fa-tag mr-1"></i>Old balance</span><span>'+inr(p.old_balance)+' added</span></div>':'')+
+      (p.old_balance>0?'<div class="mp-row" style="background:#ebfcf6"><span style="color:#6d28d9"><i class="fa-solid fa-tag mr-1"></i>Old balance</span><span>'+inr(p.old_balance)+' added</span></div>':'')+
       '<div class="mp-row"><span><i class="fa-solid fa-note-sticky mr-1"></i>Notes</span><span>'+(esc(p.note)||'—')+'</span></div>'+
       '<button type="button" onclick="mpDelete()" class="w-full mt-4 py-2.5 rounded-xl border border-red-200 text-danger font-semibold text-sm hover:bg-red-50"><i class="fa-solid fa-trash"></i> Delete (already noted)</button>'+
       '<a href="'+detBase.replace('/0/','/'+p.id+'/')+'" class="block text-center w-full mt-2 py-2.5 rounded-xl border border-blue-300 text-primary font-semibold text-sm hover:bg-blue-50"><i class="fa-solid fa-pen"></i> Edit payment</a>'+

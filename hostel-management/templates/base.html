@@ -211,7 +211,7 @@
             </a>
 
             {% if acting_person %}
-            <a href="{{ url_for('choose_person', next=request.full_path.rstrip('?')) }}" class="sb-link" style="background:#EEF2FF;color:#3730A3;font-weight:700">
+            <a href="{{ url_for('choose_person', next=request.full_path.rstrip('?')) }}" class="sb-link" style="background:#f0fdf7;color:#2a996b;font-weight:700">
                 <i class="fa-solid fa-user-check fa-fw"></i> You are: {{ acting_person }}
                 <span class="ml-auto text-[11px] font-semibold underline">Change</span>
             </a>
